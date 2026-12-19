@@ -1,0 +1,77 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestTierFallbackAndCooldown(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("CommandCode-Session-Id") != "test-room" || r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("incorrect upstream request")
+		}
+		var p struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			t.Error(err)
+		}
+		switch p.Model {
+		case "small":
+			hits.Add(1)
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(429)
+		case "big":
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Write([]byte("data: ok\n\n"))
+		default:
+			t.Error("unexpected model")
+		}
+	}))
+	defer upstream.Close()
+	list := []Target{
+		{Provider: "command", Base: upstream.URL + "/v1", Model: "big", Tier: 1, Key: "test"},
+		{Provider: "command", Base: upstream.URL + "/v1", Model: "small", Key: "test"},
+	}
+	h := NewEngine(func() []Target { return list }, nil)
+	call := func(model string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","stream":true}`))
+		req.Header.Set("X-Session-Id", "test-room")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, model := range []string{"quality", "auto", "auto", "command/big", "big"} {
+		rec := call(model)
+		if rec.Code != 200 || !rec.Flushed || rec.Body.String() != "data: ok\n\n" {
+			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call("free"); rec.Code != 503 || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("free leaked to paid route: %d", rec.Code)
+	}
+	if hits.Load() != 1 || list[0].Tier != 1 {
+		t.Fatal("incorrect cooldown or shared catalog mutation")
+	}
+}
+
+func TestConversationAffinity(t *testing.T) {
+	r := httptest.NewRequest("POST", "/v1/messages", nil)
+	id := func(messages string) string {
+		return conversation(r, payload{"messages": json.RawMessage(messages)}, []byte("test"))
+	}
+	a := id(`[{"role":"user","content":"hi"}]`)
+	if a == "" || a != id(`[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]`) || a == id(`[{"role":"user","content":"other"}]`) {
+		t.Fatal("invalid session affinity")
+	}
+}
+
+func TestRouteScope(t *testing.T) {
+	target := Target{Provider: "one", Model: "small", Endpoints: []string{"responses"}}
+	if target.accepts("auto", "messages") || target.accepts("other/small", "responses") || !target.accepts("free", "responses") {
+		t.Fatal("endpoint or explicit target mismatch")
+	}
+}
