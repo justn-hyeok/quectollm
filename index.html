@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuectoLLM · 라우터</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142d31;--muted:#516767;--line:#dbe4e1;--accent:#006c58;--paper:white;--wash:#f4f7f5;--mint:#ccfae3;--warm:#954216}
+body{margin:0;color:var(--ink);background:var(--wash);font:15px/1.55 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(1140px,92%);margin:auto;padding-bottom:4rem}
+header,h1,.row,.bar,summary,.model,.mode{display:flex;align-items:center;gap:12px}
+header,.row,.bar,summary{justify-content:space-between}
+header{padding:26px 0}
+h1,h2,h3,p{margin:0}
+h1{font-size:22px;letter-spacing:-.8px}
+h2{font-size:19px;letter-spacing:-.5px}
+h3{font-size:16px}
+small,p,th{font-size:13px;color:var(--muted)}
+code,time,button,.number,.tag{font:13px/1.5 ui-monospace,Menlo,monospace}
+header small,.tag{border-radius:5px;background:var(--wash);padding:3px 7px;white-space:nowrap}
+.ok{color:var(--accent)}
+.tag.ok,header .ok{background:var(--mint)}
+.warn{color:var(--warm)}
+#connect{display:grid;grid-template-columns:1fr 1fr;gap:24px;background:#102f31;color:#fff;border-radius:18px;padding:clamp(20px,3vw,36px)}
+#connect h2{color:#8fe5c8;letter-spacing:1px;font:600 12px ui-monospace,monospace}
+#connect p{color:#c5dad5}
+#address{font-size:clamp(16px,2vw,22px)}
+.bar{flex-wrap:wrap;justify-content:start;margin:14px 0}
+button{cursor:pointer;background:var(--mint);color:#10382e;border:none;border-radius:7px;padding:8px 13px;font-weight:bold}
+button:hover{background:white}
+.mode{padding:5px 0;font-size:14px;color:#eff9f7}
+.mode code{flex:none;width:78px;text-align:center;border:1px solid #537570;color:var(--mint);padding:3px 0;border-radius:6px}
+section>.row{margin:32px 0 13px}
+#providers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,247px),1fr));gap:12px;align-items:start}
+article,.panel{background:var(--paper);border:1px solid var(--line);border-radius:13px;overflow:hidden}
+article>.row,article>p,summary,.model{padding:15px 18px}
+article>p{padding-top:0;min-height:55px}
+summary,.model{border-top:1px solid var(--line);font-size:13px}
+summary{cursor:pointer;list-style:none;font-weight:600}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font:18px monospace}
+details[open] summary:after{content:"−"}
+summary:hover{background:var(--wash)}
+.model{align-items:start;gap:8px}
+.model code,.model small{display:block}
+.model small{font-size:12px}
+.panel{overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:left}
+th,td{padding:12px 18px;white-space:nowrap}
+th{background:#eaf0ed;font-weight:500}
+td{border-top:1px solid var(--line)}
+td:nth-child(3){white-space:normal;min-width:140px}
+#empty{text-align:center;padding:35px 16px}
+@media(max-width:760px){#connect{grid-template-columns:1fr;gap:14px}th,td{padding:10px}h1{font-size:19px}header{padding:18px 0}.mode{font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#102f31"/><g fill="none" stroke="#8fe5c8" stroke-width="3" stroke-linecap="round"><circle cx="14" cy="14" r="7"/><path d="M15 15l8 8"/></g></svg>QuectoLLM</h1>
+<small id="stream" role="status">로그 연결 중</small>
+</header>
+<section id="connect">
+<div>
+<h2>LOCAL API</h2>
+<div class="bar"><code id="address"></code><button id="copy">주소 복사</button></div>
+<p id="help" role="status">클라이언트의 Base URL에 이 주소를 넣고 모델 이름으로 라우팅 방식을 선택하세요.</p>
+</div>
+<div>
+<div class="mode"><code>auto</code>무료부터 시작해 필요하면 유료로 전환</div>
+<div class="mode"><code>free</code>무료로 분류된 모델만 사용</div>
+<div class="mode"><code>quality</code>무료 단계를 건너뛰고 유료 모델 사용</div>
+</div>
+</section>
+<section>
+<div class="row"><h2>공급자</h2><small id="count" role="status">상태 조회 중</small></div>
+<div id="providers"></div>
+</section>
+<section>
+<div class="row"><h2>실시간 요청 기록</h2><small>최근 100건 · 현지 시각</small></div>
+<div class="panel" tabindex="0" role="region" aria-label="요청 기록">
+<table aria-label="모델별 라우팅 시도">
+<thead><tr><th>시각</th><th>공급자</th><th>모델</th><th>응답</th><th>소요 시간</th><th>재시도 가능 시각</th></tr></thead>
+<tbody id="logs"></tbody>
+</table>
+<p id="empty">기록을 불러오는 중입니다.</p>
+</div>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const address = el('address')
+address.textContent = location.origin + '/v1'
+el('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(address.textContent)
+    el('help').textContent = 'Base URL을 복사했습니다.'
+  } catch {
+    getSelection().selectAllChildren(address)
+    el('help').textContent = '선택한 주소를 직접 복사하세요.'
+  }
+}
+function add(parent, tag, text, cls='') {
+  const item = document.createElement(tag)
+  item.textContent = text
+  item.className = cls
+  parent.append(item)
+  return item
+}
+const clock = new Intl.DateTimeFormat('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'})
+const names = new Map()
+function renderProviders(providers) {
+  const list = el('providers')
+  const open = new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.id))
+  list.replaceChildren()
+  names.clear()
+  const active = providers.filter(p=>p.enabled).length
+  el('count').textContent = active + ' / ' + providers.length + ' 활성'
+  if (!providers.length) add(list,'p','공급자가 없습니다. 서버 설정을 확인하세요.')
+  for (const p of providers) {
+    names.set(p.id,p.name)
+    const card = add(list,'article','')
+    const head = add(card,'div','','row')
+    add(head,'h3',p.name)
+    add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
+    const models = p.models || []
+    add(card,'p',p.note || (p.enabled?'모델 목록에서 지원 경로를 확인하세요.':'서버에서 공급자를 설정하세요.'))
+    const details = add(card,'details','')
+    details.dataset.id = p.id
+    details.open = open.has(p.id)
+    add(details,'summary','모델 ' + models.length + '개')
+    if (!models.length) add(details,'p','표시할 모델이 없습니다.','model')
+    for (const m of models) {
+      const row = add(details,'div','','model')
+      add(row,'span',['무료','저가','기본'][m.tier] || '기타',m.tier===0?'tag ok':'tag')
+      const body = add(row,'div','')
+      add(body,'code',m.id)
+      add(body,'small',m.endpoints?.join(' · ') || 'chat/completions')
+    }
+  }
+}
+function appendEvent(event) {
+  const logs = el('logs')
+  const row = logs.insertRow(0)
+  add(row,'td',clock.format(new Date(event.time)),'number')
+  add(row,'td',names.get(event.provider) || event.provider)
+  add(row,'td',event.model,'number')
+  add(row,'td',event.status || '연결 실패',event.status>=200 && event.status<300?'number ok':'number warn')
+  add(row,'td',event.ms + ' ms','number')
+  add(row,'td',Date.parse(event.until)>Date.parse(event.time)?clock.format(new Date(event.until)):'—','number')
+  if (logs.rows.length>100) logs.deleteRow(-1)
+  el('empty').hidden = true
+}
+let pending
+async function refresh() {
+  const queue = pending = []
+  try {
+    const res = await fetch('/status',{cache:'no-store'})
+    if (!res.ok) throw Error()
+    const state = await res.json()
+    renderProviders(state.providers || [])
+    if (pending !== queue) return
+    el('logs').replaceChildren()
+    el('empty').hidden = false
+    el('empty').textContent = '아직 기록이 없습니다. 첫 요청부터 모델별 응답이 여기에 표시됩니다.'
+    const history = state.events || []
+    for (const event of queue) {
+      if (!history.some(h=>h.time===event.time && h.provider===event.provider && h.model===event.model)) history.push(event)
+    }
+    history.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)).slice(-100).forEach(appendEvent)
+  } catch {
+    el('count').textContent = '상태 조회 실패 · 새로고침하세요'
+    el('empty').textContent = '서버 연결을 확인하세요.'
+  } finally {
+    if (pending === queue) pending = null
+  }
+}
+const stream = new EventSource('/events')
+let connected = false
+stream.onopen = () => {
+  el('stream').className = 'ok'
+  el('stream').textContent = '● 실시간 연결'
+  if (connected) refresh()
+  connected = true
+}
+stream.onerror = () => {
+  el('stream').className = 'warn'
+  el('stream').textContent = stream.readyState===2?'로그 연결 종료':'로그 재연결 중'
+}
+stream.onmessage = e => {
+  const event = JSON.parse(e.data)
+  pending?.push(event)
+  if (pending?.length > 100) pending.shift()
+  appendEvent(event)
+}
+refresh()
+</script>
+</body>
+</html>
