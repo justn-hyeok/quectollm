@@ -1,0 +1,154 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCatalogPolicy(t *testing.T) {
+	rows := []model{{ID: "stealth/crux-alpha:free", Supported: []string{"/chat/completions", "/unsupported"}}, {ID: "claude-test", Supported: []string{"/messages"}}}
+	p := provider{ID: "command"}
+	dynamic(&p, "", rows, cruxExpiry.Add(-time.Second))
+	if len(p.Models) != 1 || p.Models[0].Tier != 0 || len(p.Models[0].Endpoints) != 1 {
+		t.Fatal(p)
+	}
+	p.Models = nil
+	dynamic(&p, "", rows, cruxExpiry)
+	if len(p.Models) != 0 {
+		t.Fatal("expired promotion")
+	}
+	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY", "QUECTO_ALLOW_PAYG"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("ALIBABA_CODING_KEY", "dummy")
+	t.Setenv("ZAI_CODING_KEY", "dummy")
+	t.Setenv("ALIBABA_TOKEN_PLAN_KEY", "dummy")
+	refresh()
+	if len(current.Load().targets) != 0 {
+		t.Fatal("subscription entered pool")
+	}
+	t.Setenv("DASHSCOPE_API_KEY", "dummy")
+	refresh()
+	if len(current.Load().targets) != 0 {
+		t.Fatal("payg without consent")
+	}
+	t.Setenv("QUECTO_ALLOW_PAYG", "1")
+	t.Setenv("ZAI_API_KEY", "dummy")
+	refresh()
+	if len(current.Load().targets) != 4 {
+		t.Fatal("expected 2+2 general models")
+	}
+}
+
+func TestLiveCatalog(t *testing.T) {
+	if os.Getenv("QUECTO_TEST_PUBLIC") != "1" {
+		t.Skip("public metadata only")
+	}
+	for _, id := range []string{"command", "go"} {
+		url := commandBase
+		if id == "go" {
+			url = goBase + "/v1"
+		}
+		rows, err := fetch(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := provider{ID: id}
+		dynamic(&p, "", rows, time.Now())
+		counts := [3]int{}
+		for _, m := range p.Models {
+			counts[m.Tier]++
+		}
+		t.Log(id, counts)
+		if counts[1] == 0 || counts[2] == 0 {
+			t.Fatal("missing routes")
+		}
+	}
+}
+
+func TestServer(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "{}") }))
+	defer upstream.Close()
+	m := Target{Provider: "command", Model: "small", Base: upstream.URL, Key: "redaction-marker"}
+	current.Store(&catalog{providers: []provider{{Models: []Target{m}}}, targets: []Target{m}})
+	s := httptest.NewServer(routes(""))
+	defer s.Close()
+	c := http.Client{Timeout: 3 * time.Second}
+	stream, err := c.Get(s.URL + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	resp, err := c.Post(s.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"free","messages":[{"role":"user","content":"private-marker"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.Status)
+	}
+	scan := bufio.NewScanner(stream.Body)
+	var e event
+	for scan.Scan() {
+		if line, ok := strings.CutPrefix(scan.Text(), "data: "); ok {
+			if json.Unmarshal([]byte(line), &e) != nil {
+				t.Fatal("invalid event")
+			}
+			break
+		}
+	}
+	if e.Model != "small" || e.Status != 200 {
+		t.Fatal(e)
+	}
+	for _, path := range []string{"/", "/status", "/v1/models"} {
+		res, err := c.Get(s.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || strings.Contains(string(b), "redaction-marker") || strings.Contains(string(b), "private-marker") {
+			t.Fatal(path)
+		}
+	}
+	for _, code := range []int{401, 200} {
+		r := httptest.NewRequest("GET", "/status", nil)
+		if code == 200 {
+			r.SetBasicAuth("local", "dummy")
+		}
+		w := httptest.NewRecorder()
+		routes("dummy").ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatal(w.Code)
+		}
+	}
+}
+
+func TestFallbackCodes(t *testing.T) {
+	for _, code := range []int{400, 401, 403, 429, 502, 503} {
+		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "Bearer first" {
+				w.WriteHeader(code)
+				return
+			}
+			w.WriteHeader(200)
+		}))
+		h := NewEngine(func() []Target {
+			return []Target{{Provider: "a", Model: "one", Base: up.URL, Key: "first"}, {Provider: "b", Model: "two", Base: up.URL, Key: "second"}}
+		}, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto"}`)))
+		up.Close()
+		if w.Code != 200 || w.Header().Get("X-Quecto-Model") != "b/two" {
+			t.Fatal(code, w.Code)
+		}
+	}
+}

@@ -21,7 +21,7 @@ type payload map[string]json.RawMessage
 
 func conversation(r *http.Request, p payload, salt []byte) string {
 	for _, name := range []string{"CommandCode-Session-Id", "X-Claude-Code-Session-Id", "Session-Id", "Session_Id", "X-Session-Affinity", "X-Deepseek-Harness-Session-Id", "Agent-Session-Id", "X-Session-Id"} {
-		if id := r.Header.Get(name); id != "" {
+		if id := r.Header.Get(name); id != "" && len(id) <= 256 && strings.IndexFunc(id, func(r rune) bool { return r < 32 || r > 126 }) < 0 {
 			return id
 		}
 	}
@@ -94,7 +94,7 @@ func backoff(status int, retry string) time.Duration {
 func NewEngine(targets func() []Target, log func(Target, int, time.Duration, time.Time)) http.Handler {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout = 90 * time.Second
-	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 15 * time.Minute, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	salt := []byte(rand.Text())
 	var mu sync.Mutex
 	paused := map[string]time.Time{}
@@ -131,13 +131,22 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 			return
 		}
 		list := slices.Clone(targets())
-		slices.SortStableFunc(list, func(a, b Target) int { return a.Tier - b.Tier })
+		slices.SortStableFunc(list, func(a, b Target) int {
+			if model == "quality" {
+				return b.Tier - a.Tier
+			}
+			return a.Tier - b.Tier
+		})
 		session := ""
 		status := 503
 		blocked := map[string]bool{}
 		var earliest time.Time
 		matched := false
+		attempts := 0
 		for _, t := range list {
+			if t.Model == "stealth/crux-alpha:free" && !time.Now().Before(cruxExpiry) {
+				continue
+			}
 			if !t.accepts(model, path) || blocked[t.Provider] {
 				continue
 			}
@@ -155,9 +164,13 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 				}
 				continue
 			}
+			if attempts >= 8 {
+				break
+			}
+			attempts++
 			p["model"], _ = json.Marshal(t.Model)
 			data, _ := json.Marshal(p)
-			req, err := http.NewRequestWithContext(r.Context(), "POST", strings.TrimSuffix(t.Base, "/")+"/"+path, bytes.NewReader(data))
+			req, err := http.NewRequestWithContext(r.Context(), "POST", t.endpoint(path), bytes.NewReader(data))
 			if err != nil {
 				fail(500, "Invalid provider URL")
 				return
@@ -178,6 +191,7 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 				}
 				req.Header.Set("CommandCode-Session-Id", session)
 			}
+			t.Key = ""
 			start := time.Now()
 			res, err := client.Do(req)
 			status = 502
@@ -214,6 +228,9 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 					}
 					if log != nil {
 						log(t, status, time.Since(start), time.Time{})
+					}
+					if status == 502 {
+						panic(http.ErrAbortHandler)
 					}
 					return
 				}
