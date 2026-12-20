@@ -30,18 +30,7 @@ func conversation(r *http.Request, p payload, salt []byte) string {
 	if raw == nil {
 		raw = p["input"]
 	}
-	var turns []struct {
-		Role    string
-		Content json.RawMessage
-	}
-	if json.Unmarshal(raw, &turns) == nil {
-		for _, turn := range turns {
-			if turn.Role == "user" {
-				raw = turn.Content
-				break
-			}
-		}
-	}
+	raw = openingContent(raw)
 	if len(raw) == 0 {
 		return rand.Text()
 	}
@@ -53,6 +42,7 @@ func conversation(r *http.Request, p payload, salt []byte) string {
 func NewEngine(targets func() []Target, log *journal) http.Handler {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout = 90 * time.Second
+	tr.MaxIdleConnsPerHost = 16
 	return engine(targets, log, tr)
 }
 
@@ -86,7 +76,15 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			fail(405, "POST required")
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+		const maxRequest = 32 << 20
+		if r.ContentLength > maxRequest {
+			fail(413, "Request exceeds 32 MiB")
+			return
+		}
+		// Bound the eager allocation even if a client only sends headers.
+		var buf bytes.Buffer
+		buf.Grow(int(min(max(r.ContentLength, 0), 1<<20)) + bytes.MinRead)
+		_, err := buf.ReadFrom(http.MaxBytesReader(w, r.Body, maxRequest))
 		if err != nil {
 			var limit *http.MaxBytesError
 			if errors.As(err, &limit) {
@@ -96,18 +94,16 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			}
 			return
 		}
-		var p payload
-		var model string
-		if json.Unmarshal(body, &p) != nil || json.Unmarshal(p["model"], &model) != nil || model == "" {
+		body := buf.Bytes()
+		parsed, ok := parseRequest(body)
+		if !ok {
 			fail(400, "Expected JSON object with model")
 			return
 		}
+		p, model := parsed.fields, parsed.model
 		all := scopedTargets(r, targets())
 		adaptive := model == "auto" || model == "quality"
-		if adaptive {
-			all = rankTargets(all, log.recentEvents(), path, time.Now())
-		}
-		list := routeCandidates(all, model, path)
+		list := routeCandidates(all, model, path, log)
 		session := conversation(r, p, salt)
 		trace := newTrace(r, model, path, session, salt)
 		w.Header().Set("X-Quecto-Request-ID", trace.RequestID)
@@ -162,13 +158,13 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			attempts++
 			trace.Attempt, trace.Tier = attempts, t.Tier
 			trace.Provider, trace.Model, trace.Reason = t.Provider, t.Model, reason
-			p["model"], _ = json.Marshal(t.Model)
-			data, _ := json.Marshal(p)
-			req, err := http.NewRequestWithContext(r.Context(), "POST", t.endpoint(path), bytes.NewReader(data))
+			data, size := parsed.withModel(t.Model)
+			req, err := http.NewRequestWithContext(r.Context(), "POST", t.endpoint(path), data)
 			if err != nil {
 				fail(500, "Invalid provider URL")
 				return
 			}
+			req.ContentLength = size
 			req.Header.Set("Authorization", "Bearer "+t.Key)
 			req.Header.Set("Content-Type", "application/json")
 			if path == "messages" {
@@ -242,6 +238,8 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 	})
 }
 
+var streamBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
 // Once headers go out, a retry could duplicate tool calls.
 func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log *journal, trace event, cap *capture) {
 	status := res.StatusCode
@@ -253,9 +251,10 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 	reader := newUsageReader(res.Header.Get("Content-Type"))
 	var first *int64
 	rc := http.NewResponseController(w)
-	buf := make([]byte, 32<<10)
+	buf := streamBuffers.Get().(*[32 << 10]byte)
+	defer func() { clear(buf[:]); streamBuffers.Put(buf) }()
 	for {
-		n, readErr := res.Body.Read(buf)
+		n, readErr := res.Body.Read(buf[:])
 		if n > 0 {
 			if first == nil {
 				ms := time.Since(start).Milliseconds()

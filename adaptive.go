@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,7 +13,8 @@ func (j *journal) recentEvents() []event {
 	}
 	j.Lock()
 	defer j.Unlock()
-	return append([]event{}, j.history...)
+	// record only appends or drops a prefix. Published events are immutable.
+	return j.history[:len(j.history):len(j.history)]
 }
 
 // A tied limit only recovers when every tied window has reset.
@@ -97,7 +97,7 @@ type rankGroup struct {
 	tier     int
 }
 
-func rankTargets(targets []Target, history []event, path string, now time.Time) []Target {
+func rankTargets(out []Target, history []event, path string, now time.Time) {
 	type samples struct {
 		first         []int64
 		cacheCount    int
@@ -129,7 +129,6 @@ func rankTargets(targets []Target, history []event, path string, now time.Time) 
 		}
 	}
 	ranks := make(map[rankGroup]routeRank)
-	out := slices.Clone(targets)
 	for i := range out {
 		t := &out[i]
 		key := rankGroup{t.Provider, t.Tier}
@@ -157,17 +156,4 @@ func rankTargets(targets []Target, history []event, path string, now time.Time) 
 		ranks[key] = r
 		t.rank = r
 	}
-	slices.SortStableFunc(out, func(a, b Target) int {
-		if a.Tier != b.Tier {
-			return cmp.Compare(a.Tier, b.Tier)
-		}
-		if (a.rank.limit == nil) != (b.rank.limit == nil) {
-			if a.rank.limit == nil {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Compare(b.rank.score(), a.rank.score())
-	})
-	return out
 }

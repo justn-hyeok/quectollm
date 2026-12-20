@@ -9,7 +9,7 @@ import (
 )
 
 func TestAdaptiveLimits(t *testing.T) {
-	now := time.Date(2026, 12, 20, 15, 0, 0, 0, time.UTC)
+	now := time.Now()
 	soon := now.Add(time.Hour).Format(time.RFC3339)
 	later := now.Add(2 * time.Hour).Format(time.RFC3339)
 	for _, tc := range []struct{ reset, tied, want string }{
@@ -28,7 +28,7 @@ func TestAdaptiveLimits(t *testing.T) {
 			},
 		}
 		c.prepare()
-		ranked := rankTargets(c.targets, nil, chat, now)
+		ranked := routeCandidates(c.targets, "auto", chat, nil)
 		if ranked[0].rank.summary() != "" || ranked[1].Provider != tc.want || ranked[3].Provider != "unknown" || c.targets[1].Provider != "a" {
 			t.Fatalf("unexpected rank or catalog mutation for %+v", tc)
 		}
@@ -71,7 +71,7 @@ func TestAdaptiveSignals(t *testing.T) {
 		{[]event{neutral, neutral, neutral}, "a", 55},
 		{[]event{fast, fast, slow, slow}, "a", 55},
 	} {
-		ranked := rankTargets(targets, tc.events, chat, now)
+		ranked := routeCandidates(targets, "auto", chat, &journal{history: tc.events})
 		b := ranked[0]
 		if b.Provider != "b" {
 			b = ranked[1]
@@ -81,7 +81,7 @@ func TestAdaptiveSignals(t *testing.T) {
 		}
 	}
 	unknown := []Target{{Provider: "a", Tier: 2}, {Provider: "b", Tier: 2}, {Provider: "c", Tier: 2, rank: routeRank{limit: &quota{Remaining: 1}}}}
-	ranked := rankTargets(unknown, []event{fast, fast, fast}, chat, now)
+	ranked := routeCandidates(unknown, "auto", chat, &journal{history: []event{fast, fast, fast}})
 	if ranked[0].Provider != "c" || ranked[1].Provider != "b" || !strings.Contains(ranked[1].rankReason(), "잔여량 미확인 · 첫 응답 200ms") {
 		t.Fatal("unknown quota ordering")
 	}

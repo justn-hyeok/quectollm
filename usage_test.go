@@ -48,3 +48,14 @@ func TestUsageBounds(t *testing.T) {
 		t.Fatalf("expected explicit zero after oversized line, got %+v", got)
 	}
 }
+
+func TestStreamNullUsage(t *testing.T) {
+	r := newUsageReader("text/event-stream")
+	r.Feed([]byte(`data: {"model":"actual","usage":null}
+data: {"model":"actual","usage" : null}
+data: {"usage":null,"response":{"usage":{"input_tokens":24,"output_tokens":6}}}
+`))
+	if got := r.Finish(); r.actual != "actual" || got == nil || got.Input != 24 || got.Output != 6 {
+		t.Fatal("missing nested usage")
+	}
+}

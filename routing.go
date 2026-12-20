@@ -28,38 +28,51 @@ func (t Target) accepts(model, path string) bool {
 	}
 }
 
-func routeCandidates(targets []Target, model, path string) []Target {
+func routeCandidates(targets []Target, model, path string, log *journal) []Target {
 	list := make([]Target, 0, len(targets))
 	for _, t := range targets {
 		if t.accepts(model, path) {
 			list = append(list, t)
 		}
 	}
+	adaptive := model == "auto" || model == "quality"
+	if adaptive {
+		rankTargets(list, log.recentEvents(), path, time.Now())
+	}
 	slices.SortStableFunc(list, func(a, b Target) int {
-		if model == "quality" {
-			return b.Tier - a.Tier
+		if a.Tier != b.Tier {
+			if model == "quality" {
+				return b.Tier - a.Tier
+			}
+			return a.Tier - b.Tier
 		}
-		return a.Tier - b.Tier
+		if !adaptive {
+			return 0
+		}
+		if (a.rank.limit == nil) != (b.rank.limit == nil) {
+			if a.rank.limit == nil {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(b.rank.score(), a.rank.score())
 	})
-	if model == "auto" || model == "quality" {
-		// Give each provider a turn within a tier before trying its other models.
-		for start := 0; start < len(list); {
-			end := start + 1
-			for end < len(list) && list[end].Tier == list[start].Tier {
-				end++
+	if adaptive {
+		// Move each provider's first candidate forward, keeping the rest stable.
+		seen := map[string]bool{}
+		first := 0
+		for i, t := range list {
+			if i > 0 && t.Tier != list[i-1].Tier {
+				clear(seen)
+				first = i
 			}
-			seen := map[string]bool{}
-			first, rest := []Target{}, []Target{}
-			for _, t := range list[start:end] {
-				if seen[t.Provider] {
-					rest = append(rest, t)
-					continue
-				}
-				seen[t.Provider] = true
-				first = append(first, t)
+			if seen[t.Provider] {
+				continue
 			}
-			copy(list[start:end], append(first, rest...))
-			start = end
+			seen[t.Provider] = true
+			copy(list[first+1:i+1], list[first:i])
+			list[first] = t
+			first++
 		}
 	}
 	return list

@@ -31,7 +31,7 @@ func TestRouteCandidates(t *testing.T) {
 		{"auto", "responses", nil},
 	} {
 		var got []string
-		for _, target := range routeCandidates(targets, tc.model, tc.path) {
+		for _, target := range routeCandidates(targets, tc.model, tc.path, nil) {
 			got = append(got, target.Provider+"/"+target.Model)
 		}
 		if !slices.Equal(got, tc.want) {

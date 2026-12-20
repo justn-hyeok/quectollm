@@ -160,9 +160,8 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 				Reason   string `json:"reason"`
 			}
 			choices := []choice{}
-			ranked := rankTargets(current.Load().targets, j.recentEvents(), path, time.Now())
 			seen := map[rankGroup]bool{}
-			for _, t := range routeCandidates(ranked, mode, path) {
+			for _, t := range routeCandidates(current.Load().targets, mode, path, j) {
 				key := rankGroup{t.Provider, t.Tier}
 				if !seen[key] {
 					seen[key] = true

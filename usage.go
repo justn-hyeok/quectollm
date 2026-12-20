@@ -88,8 +88,15 @@ func (r *usageReader) consume() {
 			return
 		}
 	}
-	if !bytes.Contains(data, []byte(`"usage"`)) && (r.actual != "" || !bytes.Contains(data, []byte(`"model"`))) {
-		return
+	// Providers often send usage:null with every token until the final chunk.
+	if r.actual != "" || !bytes.Contains(data, []byte(`"model"`)) {
+		_, tail, found := bytes.Cut(data, []byte(`"usage"`))
+		if !found {
+			return
+		}
+		if value, ok := bytes.CutPrefix(bytes.TrimSpace(tail), []byte(":")); ok && bytes.HasPrefix(bytes.TrimSpace(value), []byte("null")) && !bytes.Contains(tail, []byte(`"usage"`)) {
+			return
+		}
 	}
 	type envelope struct {
 		Model string       `json:"model"`
