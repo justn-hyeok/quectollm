@@ -43,6 +43,15 @@ func TestHistoryReplay(t *testing.T) {
 	if json.Unmarshal(w.Body.Bytes(), &a) != nil || len(a.Keys) != 1 || len(a.Models) != 3 || len(a.Providers) != 3 || a.Total.Requests != 1 || a.Total.Attempts != 3 || a.Total.Recovered != 1 || a.Total.CachePct == nil || *a.Total.CachePct != 60 || a.Keys[0].Top != "synthetic/syn:small:text" {
 		t.Fatal(w.Body)
 	}
+	w = logged(h, "GET", "/admin/logs?include_keys=1&limit=1", "")
+	var page struct {
+		Keys   []stats
+		Count  int
+		Events []event
+	}
+	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Keys) != 1 || page.Keys[0].KeyID != "local" || page.Count != 3 || len(page.Events) != 1 {
+		t.Fatal("wrong page or key list")
+	}
 	w = logged(h, "GET", "/admin/logs/"+id, "")
 	if !strings.Contains(w.Body.String(), "연결 시험") || !strings.Contains(w.Body.String(), "연결됨") {
 		t.Fatal(w.Body)

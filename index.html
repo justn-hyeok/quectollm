@@ -1117,6 +1117,7 @@ async function loadHistory(reset=true){
   status.textContent='조회 중…'
   try{
     const params=queryPeriod()
+    if(!metrics && !params.has('key')) params.set('include_keys','1')
     const data=await admin(metrics?'analytics?'+params:'logs?'+params+'&limit='+pageSize+'&offset='+offset)
     if(turn!==revision) return
     if(metrics){
@@ -1133,11 +1134,9 @@ async function loadHistory(reset=true){
     }
     status.textContent=el('dateFrom').value+' – '+el('dateTo').value
     if(!params.has('key')){
-      const choices=metrics?data:await admin('analytics?'+params)
-      if(turn!==revision) return
       const menu=el('historyKey')
       menu.length=1
-      for(const k of choices.keys || []) if(k.key_id) menu.add(new Option([keyLabel(k),identity(k)].filter(Boolean).join(' · '),k.key_id))
+      for(const k of data.keys || []) if(k.key_id) menu.add(new Option([keyLabel(k),identity(k)].filter(Boolean).join(' · '),k.key_id))
     }
   }catch(err){
     if(turn!==revision) return

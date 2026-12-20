@@ -227,6 +227,7 @@ func (s *logStore) history(w http.ResponseWriter, r *http.Request) {
 		where += " AND keyid=?"
 		args = append(args, k)
 	}
+	filters := args
 	query := "SELECT meta" + where + " ORDER BY at DESC,rowid DESC"
 	var count int
 	if !metrics && format == "" {
@@ -291,6 +292,37 @@ func (s *logStore) history(w http.ResponseWriter, r *http.Request) {
 		total.finish()
 		json.NewEncoder(w).Encode(map[string]any{"total": total, "keys": keys.list(), "models": models.list(), "providers": providers.list(), "hours": hours.list()})
 	} else {
-		json.NewEncoder(w).Encode(map[string]any{"events": events, "count": count})
+		page := map[string]any{"events": events, "count": count}
+		if q.Get("include_keys") == "1" {
+			// Read just one label per key instead of aggregating every event.
+			rows, err := s.db.QueryContext(r.Context(), "SELECT meta FROM events WHERE rowid IN (SELECT max(rowid)"+where+" GROUP BY keyid) ORDER BY keyid", filters...)
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
+			defer rows.Close()
+			type label struct {
+				ID      string `json:"key_id"`
+				Name    string `json:"key_name"`
+				Owner   string `json:"owner"`
+				Project string `json:"project"`
+			}
+			labels := []label{}
+			for rows.Next() {
+				var raw []byte
+				var k label
+				if rows.Scan(&raw) != nil || json.Unmarshal(raw, &k) != nil {
+					w.WriteHeader(500)
+					return
+				}
+				labels = append(labels, k)
+			}
+			if rows.Err() != nil {
+				w.WriteHeader(500)
+				return
+			}
+			page["keys"] = labels
+		}
+		json.NewEncoder(w).Encode(page)
 	}
 }
