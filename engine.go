@@ -61,6 +61,15 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 	salt := []byte(rand.Text())
 	var mu sync.Mutex
 	paused := map[string]time.Time{}
+	cooldown := func(t Target) time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		until := paused[t.Provider+"/"+t.Model]
+		if paused[t.Provider].After(until) {
+			return paused[t.Provider]
+		}
+		return until
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fail := func(status int, msg string) {
 			w.Header().Set("Content-Type", "application/json")
@@ -104,6 +113,17 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			reason = model + " · 우선순위"
 		}
 
+		preferred, _ := r.Context().Value(scheduledProvider{}).(string)
+		if preferred != "" && (model == "auto" || model == "quality") {
+			for i, t := range list {
+				if t.Provider == preferred && t.allowed(p) && !time.Now().Before(cooldown(t)) {
+					copy(list[1:i+1], list[:i])
+					list[0] = t
+					break
+				}
+			}
+		}
+
 		status := 503
 		blocked := map[string]bool{}
 		var earliest time.Time
@@ -115,12 +135,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			}
 			matched = true
 			id := t.Provider + "/" + t.Model
-			mu.Lock()
-			until := paused[id]
-			if paused[t.Provider].After(until) {
-				until = paused[t.Provider]
-			}
-			mu.Unlock()
+			until := cooldown(t)
 			if time.Now().Before(until) {
 				if earliest.IsZero() || until.Before(earliest) {
 					earliest = until
@@ -129,6 +144,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			}
 			if attempts >= 8 {
 				break
+			}
+			if attempts == 0 && t.Provider == preferred && (model == "auto" || model == "quality") {
+				reason = model + " · 시간대 우선"
 			}
 			attempts++
 			trace.Attempt = attempts

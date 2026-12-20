@@ -218,6 +218,19 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 #bodyText{background:var(--paper);border-radius:8px;padding:16px;white-space:pre-wrap;overflow:auto;max-height:45vh;font:13px/1.65 var(--mono);margin:8px 0 0}
 #capture{display:grid;gap:14px}
 @media(max-width:760px){#totals{grid-template-columns:1fr 1fr}#totals .summary{padding:0;border:0}#detail{padding:14px}#detailTabs button{padding-inline:8px}}
+#scheduleBar{margin-bottom:18px}
+#scheduleDialog{width:min(620px,94%)}
+#scheduleForm{display:grid;gap:14px;margin-top:12px}
+#scheduleRows>div{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
+#scheduleRows label{min-width:0}
+#scheduleRows input{min-width:0;padding-inline:6px}
+#scheduleForm .row{justify-content:space-between}
+@media(max-width:600px){
+#scheduleDialog{padding:16px}
+#scheduleRows>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+#scheduleRows label:nth-child(3){grid-column:1/-1}
+#scheduleRows button{justify-self:start}
+}
 </style>
 </head>
 <body>
@@ -335,6 +348,23 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </div>
 </div>
 <section id="plans" hidden>
+<div class="row" id="scheduleBar" hidden>
+<div class="bar"><strong id="scheduleActive"></strong><small id="scheduleSummary"></small></div>
+<button id="scheduleOpen">시간대 설정</button>
+</div>
+<dialog id="scheduleDialog" aria-labelledby="scheduleTitle">
+<div class="row"><h2 id="scheduleTitle">시간대별 우선 공급자</h2><button id="scheduleClose">닫기</button></div>
+<form id="scheduleEditor">
+<fieldset id="scheduleForm">
+<small id="serverClock"></small>
+<p>매일 지정한 시간에 auto와 quality가 선택한 공급자를 먼저 시도합니다. 사용할 수 없으면 기본 순서로 돌아갑니다. free와 직접 지정한 모델은 그대로 유지됩니다.</p>
+<p class="warn">auto에서도 무료 모델보다 유료 모델을 먼저 쓸 수 있습니다.</p>
+<div id="scheduleRows"></div>
+<div class="row"><button id="addRule" type="button">시간대 추가</button><button type="submit" class="primary" id="saveSchedule">저장</button></div>
+<small class="warn" id="scheduleError" role="alert"></small>
+</fieldset>
+</form>
+</dialog>
 <div class="board">
 <div>
 <div class="row"><h2>공급자별 잔여량<span id="count" role="status"></span></h2><a href="#models" id="signModels">전체 모델 →</a></div>
@@ -382,7 +412,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </div>
 <div class="panel"><h2>로컬 라우팅</h2><p>OpenAI 클라이언트에는 상단 주소를 사용하세요. Anthropic 클라이언트에서는 마지막 /v1을 빼세요.</p>
 <p id="policy"></p>
-<div class="mode" id="auto"><code>auto</code>무료부터 시작해 필요하면 유료로 전환</div>
+<div class="mode" id="auto"><code>auto</code>기본은 무료 우선 · 시간대 설정 시 예약 공급자 우선</div>
 <div class="mode"><code>free</code>무료로 분류된 모델만 사용</div>
 <div class="mode" id="quality"><code>quality</code>일반 모델 우선, 실패하면 저가 모델 사용</div>
 </div>
@@ -466,7 +496,7 @@ function add(parent, tag, text, cls='') {
 const localAdmin = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
 async function admin(path, method='GET', body, download=false) {
   const readHistory=method==='GET' && /^(analytics|logs)([?\/]|$)/.test(path)
-  if (!canManage && !readHistory) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
+  if (!canManage && !readHistory && !(localAdmin && path==='schedule')) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
   const res = await fetch('/admin/'+path, {
     method,cache:'no-store',redirect:'error',
     headers:{'X-Quecto-Admin':'1','Content-Type':'application/json'},
@@ -480,6 +510,7 @@ async function admin(path, method='GET', body, download=false) {
     if(res.status===409 && path==='setup/import') throw Error('키체인 저장 실패 · 기존 항목이 있거나 접근이 거부되었습니다. 맥 로그인 세션에서 실행 중인지 확인하세요')
     throw Error(({400:'연결할 공급자를 다시 선택하세요',403:'승인 상태와 공급자를 확인하세요',409:'다른 설정이 진행 중입니다. 기존 창에서 중단하거나 만료 후 다시 시도하세요',422:'가져오기가 취소되었거나 클립보드에 유효한 키가 없습니다',502:'인증 확인 실패 · 키와 네트워크를 확인하세요. 저장하지 않았습니다'})[res.status] || '설정 서버에 연결할 수 없습니다')
   }
+  if (path==='schedule' && res.status===400) throw Error('시작과 종료 시각을 다르게 하고 시간대가 서로 겹치지 않게 설정하세요.')
   if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '요청 실패 · HTTP '+res.status)
   if (download) return res.blob()
   if (method==='GET' || method==='POST') return res.json()
@@ -745,6 +776,85 @@ const statusPages = {
   synthetic:'https://status.synthetic.new/'
 }
 const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+const scheduleDialog=el('scheduleDialog'),scheduleRows=el('scheduleRows')
+let scheduleVersion=0
+function showSchedule(data){
+  const {active,rules,now,zone}=data
+  const current=el('scheduleActive')
+  current.textContent=active?(names.get(active)||active)+' 우선':'기본 라우팅'
+  current.className=active?'ok':''
+  const ordered=rules.slice().sort((a,b)=>a.start.localeCompare(b.start))
+  const upcoming=ordered.find(r=>r.start>now) || ordered[0]
+  const latest=ordered.filter(r=>r.start<=now).at(-1) || ordered.at(-1)
+  const summary=active?latest.end+'까지':upcoming?names.get(upcoming.provider)+' '+upcoming.start+'부터':''
+  el('scheduleSummary').textContent=summary?summary+' '+zone+' · 매일 '+rules.length+'개 시간대':'시간대 설정 없음'
+  el('serverClock').textContent='서버 시각 '+now+' '+zone+' · 종료가 시작보다 이르면 다음 날 종료합니다.'
+}
+async function updateSchedule(edit=false){
+  const version=++scheduleVersion
+  try{
+    const data=await admin('schedule')
+    if(version!==scheduleVersion)return
+    showSchedule(data)
+    if(edit){
+      scheduleRows.replaceChildren()
+      el('addRule').disabled=false
+      for(const rule of data.rules) addRule(rule)
+      el('scheduleError').textContent=''
+      scheduleDialog.showModal()
+    }
+  }catch(err){
+    if(version===scheduleVersion){
+      el('scheduleActive').textContent='시간대 조회 실패'
+      el('scheduleSummary').textContent=err.message
+    }
+  }
+}
+function addRule({start='22:00',end='06:00',provider=''}={}){
+  const row=add(scheduleRows,'div','')
+  for(const [label,value] of [['시작',start],['종료',end]]){
+    const field=add(add(row,'label',label),'input','')
+    field.type='time'
+    field.required=true
+    field.value=value
+  }
+  const select=add(add(row,'label','우선 공급자'),'select','')
+  select.required=true
+  select.add(new Option('선택하세요',''))
+  for(const [id,name] of names)select.add(new Option(name,id))
+  select.value=provider
+  const remove=add(row,'button','삭제','remove')
+  remove.type='button'
+  remove.onclick=()=>{
+    row.remove()
+    el('addRule').disabled=false
+    el('addRule').focus()
+  }
+  el('addRule').disabled=scheduleRows.childElementCount>=24
+}
+el('scheduleOpen').onclick=async()=>{
+  el('scheduleOpen').disabled=true
+  try{await updateSchedule(true)}finally{el('scheduleOpen').disabled=false}
+}
+el('scheduleClose').onclick=()=>scheduleDialog.close()
+el('addRule').onclick=()=>{
+  addRule()
+  scheduleRows.lastElementChild.querySelector('input').focus()
+}
+el('scheduleEditor').onsubmit=async event=>{
+  event.preventDefault()
+  const rules=Array.from(scheduleRows.children,row=>{
+    const [start,end,provider]=row.querySelectorAll('input,select')
+    return {start:start.value,end:end.value,provider:provider.value}
+  })
+  await runAdmin(el('scheduleError'),el('scheduleForm'),async()=>{
+    const data=await admin('schedule','POST',{rules})
+    scheduleVersion++
+    showSchedule(data)
+    scheduleDialog.close()
+    return ''
+  })
+}
 const intros = {
   keyPage:'기기별 키, 허용 모델, 요청 한도 관리',
   models:'모델 ID와 지원 API 경로',
@@ -769,6 +879,7 @@ function navigate(){
   el('overview').hidden=id!=='plans'
   el('historyControls').hidden=id!=='metrics' && id!=='logsPage'
   if(detail.open) detail.close()
+  if(scheduleDialog.open) scheduleDialog.close()
   loadHistory()
   el('overview').classList.toggle('pulse',id==='plans')
   el('activity').hidden=id!=='plans'
@@ -1187,6 +1298,8 @@ async function refresh() {
     if (pending !== queue) return
     el('failure').textContent=''
     renderProviders(state)
+    el('scheduleBar').hidden=!localAdmin
+    if(localAdmin && !scheduleDialog.open && !el('scheduleOpen').disabled) updateSchedule()
     const history = state.events || []
     for (const event of queue) {
       if (!history.some(h=>h.time===event.time && h.provider===event.provider && h.model===event.model)) history.push(event)

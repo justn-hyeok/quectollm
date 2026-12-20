@@ -76,6 +76,7 @@ func (j *journal) stream(w http.ResponseWriter, r *http.Request) {
 type remoteOptions struct {
 	headless         bool
 	logs             *logStore
+	schedule         *scheduleStore
 	setup            *setupService
 	keys             *keyStore
 	port             int
@@ -125,11 +126,11 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
 	})
 	if current.Load().demo {
-		mux.HandleFunc("POST /demo", func(w http.ResponseWriter, r *http.Request) {
+		mux.Handle("POST /demo", opts.schedule.apply(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			replay(w, r, j, current.Load().targets)
-		})
+		})))
 	} else {
-		api.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j))
+		api.Handle("/v1/", opts.schedule.apply(NewEngine(func() []Target { return current.Load().targets }, j)))
 	}
 	if opts.headless {
 		return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +148,10 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 	admin := http.NewServeMux()
 	if opts.logs != nil {
 		opts.logs.register(admin)
+	}
+	if opts.schedule != nil {
+		admin.HandleFunc("GET /admin/schedule", opts.schedule.admin)
+		admin.HandleFunc("POST /admin/schedule", opts.schedule.admin)
 	}
 	if opts.keys != nil && !current.Load().demo {
 		remote = remoteAPI(opts.keys, api)
@@ -248,6 +253,10 @@ func main() {
 			log.Fatal("cannot open private usage store: ", err)
 		}
 		defer opts.logs.db.Close()
+		opts.schedule, err = openSchedule(opts.logs)
+		if err != nil {
+			log.Fatal("cannot open schedule: ", err)
+		}
 	}
 	var current catalogStore
 	if loopback && *tray && !*demo {
