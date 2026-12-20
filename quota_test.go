@@ -12,6 +12,7 @@ func TestParseQuota(t *testing.T) {
 	}{
 		{"go", `{"usage":{"rolling":{"percent":25,"status":"ok","resetsAt":"2026-12-20T12:00:00+09:00"},"weekly":{"percent":100,"status":"rate-limited"},"monthly":{"percent":0}}}`, []quota{{"5시간", 75, "2026-12-20T03:00:00Z"}, {"주간", 0, ""}, {"월간", 100, ""}}},
 		{"synthetic", `{"subscription":{"requests":1,"limit":8,"renewsAt":"2026-12-21T00:00:00Z"}}`, []quota{{"구독", 87.5, "2026-12-21T00:00:00Z"}}},
+		{"command", `{"windowLimits":{"limited":false,"reason":null,"fiveHour":{"used":1,"cap":4},"weekly":{"used":2,"cap":10,"resetAt":1704067200000}}}`, []quota{{"5시간", 75, ""}, {"주간", 80, "2024-01-01T00:00:00Z"}}},
 		{"command", `{"windowLimits":{"fiveHour":{"used":1.5,"cap":3,"resetAt":1704067200000},"weekly":{"used":8,"cap":5}}}`, []quota{{"5시간", 50, "2024-01-01T00:00:00Z"}, {"주간", 0, ""}}},
 		{"go", `{"usage":{"rolling":{},"weekly":{"percent":101},"monthly":{"percent":-1}}}`, nil},
 		{"synthetic", `{"subscription":{"limit":20}}`, nil},
