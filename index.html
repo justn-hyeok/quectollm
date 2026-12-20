@@ -5,161 +5,175 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QuectoLLM · 라우터</title>
 <style>
-:root{color-scheme:dark;--ink:#edf2f1;--muted:#a0aaa9;--line:#292f30;--wash:#191e20;--accent:#57e5b1;--warm:#ffa077;--paper:#0d1011;--surface:#121617;--hover:#202627;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+:root{color-scheme:dark;--ink:#f0f2f2;--secondary:#c1c6c7;--muted:#989fa2;--line:#2b2e31;--wash:#1d2023;--accent:#60e8b3;--warm:#ffab79;--paper:#101113;--surface:#17191b;--hover:#24272a;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 h1,h2,h3,p,fieldset{margin:0}
 h1{font-size:22px;letter-spacing:-.85px;line-height:1.3}
-h2,legend{font-size:15px;font-weight:650;letter-spacing:-.4px}
+h2,legend{font-size:15px;font-weight:600;letter-spacing:0}
 h3{font-size:15px}
 a{color:inherit;text-decoration:none}
-button,input,select{font:inherit;color:inherit;border-radius:6px;border:1px solid #353c3d;background:var(--wash);font-size:13px;min-height:32px;max-width:100%}
+button,input,select{font:inherit;color:inherit;border-radius:8px;border:1px solid #353c3d;background:var(--wash);font-size:13px;min-height:32px;max-width:100%}
 button,select{cursor:pointer}
-button{font-weight:550;padding:5px 11px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button{font-weight:500;padding:6px 12px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:hover{background:var(--hover)}
-.primary,#createKey,#saveNetwork,#copySecret{background:var(--accent);color:#05261b;border-color:transparent;font-weight:650}
-.primary:hover,#createKey:hover,#saveNetwork:hover,#copySecret:hover{background:#82f2ca}
+.primary,#createKey,#saveNetwork,#copySecret{background:var(--ink);color:var(--paper);border-color:transparent;font-weight:600}
+.primary:hover,#createKey:hover,#saveNetwork:hover,#copySecret:hover{background:#d4d9da}
 button:disabled{opacity:.55;cursor:wait}
-input,select{padding:5px 10px}
+input,select{padding:6px 12px}
 input[type=checkbox]{min-height:0;accent-color:var(--accent)}
-input[type=search]{width:min(285px,100%);padding-left:32px;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%23949e9e' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E") no-repeat 9px center}
+input[type=search]{width:min(285px,100%);padding-left:32px;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23949e9e' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E") no-repeat 8px center}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 small,p,.muted,th{color:var(--muted);font-size:13px}
-code,.number,td{font-variant-numeric:tabular-nums}
+body,code,.number,td{font-variant-numeric:tabular-nums}
 code{font:12px/1.5 var(--mono);overflow-wrap:anywhere}
 svg{width:18px;height:18px;flex:none;vertical-align:middle}
-.row,.toolbar,.brand,nav a,.foot,.title,.bar,.mode{display:flex;align-items:center;gap:10px}
+.row,.toolbar,.brand,nav a,.foot,.title,.bar,.mode{display:flex;align-items:center;gap:8px}
 .row,.foot{justify-content:space-between}
 .row,.toolbar,.bar{flex-wrap:wrap}
-header{border-bottom:1px solid var(--line);background:#090c0d}
-.rail,.wrap{max-width:1420px;margin:auto;padding:0 clamp(18px,4vw,66px)}
-.rail{display:flex;align-items:center;gap:clamp(14px,3vw,52px)}
-.brand{height:62px;font-size:20px;letter-spacing:-.9px;font-weight:750}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.rail,.wrap{max-width:1440px;margin:auto;padding:0 32px}
+.rail{display:flex;align-items:center;gap:40px}
+.brand{height:64px;font-size:20px;letter-spacing:-.9px;font-weight:600}
 .brand svg{width:28px;height:28px}
 .brand strong{font-weight:500;color:var(--muted)}
-nav{display:flex;gap:clamp(12px,2vw,32px);overflow:auto}
-nav a{white-space:nowrap;color:#aeb9b7;gap:6px;height:62px;border-bottom:2px solid transparent;font-weight:550}
+nav{display:flex;gap:24px;overflow:auto}
+nav a{white-space:nowrap;color:var(--secondary);gap:6px;height:64px;border-bottom:2px solid transparent;font-weight:500}
 nav a[aria-current]{color:var(--accent);border-color:currentColor}
 nav a:hover{color:white;background:none}
 .foot{margin-left:auto;white-space:nowrap}
-.wrap{padding-block:30px 60px}
+.wrap{padding-block:28px 64px}
 .pageHead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
-.title{font-size:28px;font-weight:730;letter-spacing:-1.3px}
-#intro{margin-top:5px}
+.title{font-size:28px;font-weight:600;letter-spacing:-.6px}
+#intro{margin-top:4px}
 #demo{color:var(--muted);font-size:12px}
-#demo span{flex:1}
+#demo span:empty{display:none}
 #connect{position:relative}
 #address{color:var(--muted)}
 #help{position:absolute;right:0;top:100%;background:var(--wash);z-index:2;padding:8px}
 #help:empty,#policy:empty{display:none}
 #policy{color:var(--accent)}
-.panel,.sheet,#providers{border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:auto}
+.panel,.sheet,#providers{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:auto}
 #providers{gap:1px;background:var(--line)}
 article{background:var(--surface);min-width:0}
-.panel{margin:15px 0 10px;max-height:65vh}
+.panel{margin:16px 0 12px;max-height:65vh}
 .sheet .panel{border:0;border-top:1px solid var(--line);margin:0;border-radius:0}
 .sheet{margin:16px 0}
-.toolbar{gap:9px;margin:14px 0}
-.sheet>.toolbar,.panel>.toolbar{margin:0;padding:10px}
+.toolbar{gap:8px;margin:16px 0}
+.sheet>.toolbar,.panel>.toolbar{margin:0;padding:12px}
 .toolbar button:last-child{margin-left:auto}
 table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
-th,td{padding:8px 13px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{position:sticky;top:0;background:var(--wash);font-weight:550;font-size:12px;z-index:1}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--wash);font-weight:500;font-size:12px;z-index:1}
 td{font-size:13px;vertical-align:middle}
 td small{display:block;font-size:12px}
 tr:last-child td{border:0}
 tbody tr:hover{background:var(--hover)}
-td button{font-size:12px;min-height:29px;padding:4px 9px}
-td button+button{margin-left:5px}
+td button{font-size:12px;min-height:28px;padding:4px 8px}
+td button+button{margin-left:4px}
 #keys td:first-child,#keys td:nth-child(3),#keys td:nth-child(4){white-space:normal;min-width:105px;max-width:280px}
-.tag{display:inline-block;padding:1px 7px;background:var(--hover);color:#c0c9c8;border-radius:5px;font-size:12px;font-weight:550;white-space:nowrap}
-.ok{color:var(--accent)}.tag.ok{background:#14332a}
-.warn,.remove{color:var(--warm)}.tag.warn{background:#39241c}
-.empty,#statsEmpty,#empty{padding:46px 12px;text-align:center;color:var(--muted)}
+.tag{display:inline-block;padding:2px 8px;background:var(--hover);color:var(--secondary);border-radius:4px;font-size:12px;font-weight:500;white-space:nowrap}
+.ok{color:var(--accent)}.tag.ok{background:#1e322b}
+.warn,.remove{color:var(--warm)}.tag.warn{background:#39281f}
+.empty,#statsEmpty,#empty{padding:48px 12px;text-align:center;color:var(--muted)}
 #providers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
-article{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
-article h3{display:flex;align-items:center;gap:10px}
-.mark{display:inline-grid;place-items:center;width:24px;height:24px;font:600 13px var(--mono);background:var(--hover);border:1px solid #343c3d;border-radius:6px}
+article{padding:20px;display:flex;flex-direction:column;gap:8px}
+article h3{font-weight:600}
+article .tag{background:none;color:var(--muted);padding:0}
+article .tag.ok{background:none;color:var(--secondary)}
+article p{font-size:12px}
 .quota strong,#sign,#stream,#logs td:first-child{font:12px var(--mono)}
-input::placeholder{color:#909a9b}
-article a{align-self:flex-start;font-size:13px;color:var(--accent);margin-top:auto;padding-top:8px}
+input::placeholder{color:var(--muted)}
+article a{align-self:flex-start;margin-top:auto;padding-top:8px}
 .quota{font-size:13px}
+.quota strong.ok{color:var(--ink)}
 .quota small{font-size:12px}
-progress{display:block;width:100%;height:4px;border:0;border-radius:10px;background:#303839;overflow:hidden;margin:6px 0;accent-color:currentColor}
-progress::-webkit-progress-bar{background:#303839}
+progress.ok{color:#adb8b6}
+progress{display:block;width:100%;height:4px;border:0;border-radius:10px;background:var(--line);overflow:hidden;margin:8px 0;accent-color:currentColor}
+progress::-webkit-progress-bar{background:var(--line)}
 progress::-webkit-progress-value{background:currentColor}
 progress::-moz-progress-bar{background:currentColor}
-#setup,#modelCount{margin:14px 0}
-.pulse{background:#67efba;color:#071e18;padding:22px 26px;border-radius:12px;margin-bottom:28px}
-#summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-bottom:20px}
-.summary small,.pulse small{color:inherit;font-weight:550}
-.summary strong{display:block;font:550 clamp(23px,2.7vw,42px)/1.2 var(--mono);margin-top:6px;letter-spacing:-.06em;overflow-wrap:anywhere;word-break:break-all}
-.pulse .summary+.summary{border-left:1px solid #0e472d40;padding-left:2vw}
-#tape{display:grid;grid-template-columns:repeat(100,1fr);gap:clamp(1px,.22vw,4px);height:28px;margin-bottom:8px}
-#tape i{background:#0a332621;border-radius:1px}
-#tape .hit{background:#08281e}
-#tape .miss{background:repeating-linear-gradient(135deg,#762613 0 3px,#ffb293 3px 5px)}
+#setup,#modelCount{margin:16px 0}
+.pulse{background:var(--surface);border:1px solid var(--line);padding:24px;border-radius:16px;margin-bottom:28px}
+#summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}
+.summary small,.pulse small{font-size:12px}
+.summary strong{display:block;font:500 clamp(24px,2.4vw,36px)/1.2 var(--mono);margin-top:8px;letter-spacing:-.04em;word-break:break-all}
+.summary+.summary{border-left:1px solid var(--line);padding-left:24px}
+#tape{display:grid;grid-template-columns:repeat(100,1fr);gap:2px;height:36px;margin-bottom:12px}
+#tape i{background:#303337;border-radius:2px}
+#tape .hit,.hit::before{background:var(--accent)}
+#tape .miss,.miss::before{background:repeating-linear-gradient(135deg,var(--warm) 0 3px,#733f29 3px 5px)}
+#activity small,#feed strong{display:inline-flex;align-items:center;gap:8px}
+#activity small:last-child{margin-left:auto}
+small.hit::before,small.miss::before,#feed strong::before{content:"";width:8px;height:12px;border-radius:2px}
+#feed strong{font:500 13px var(--mono);white-space:nowrap}
+#feed .miss{color:var(--warm)}
+#feed .hit{color:var(--accent)}
 .board{display:grid;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);gap:28px}
 .board>div{min-width:0}
 .board h2{font-size:18px}
-.board a{font-size:12px;color:var(--accent)}
-.board a:hover{text-decoration:underline}
+.board a{font-size:12px;color:var(--secondary)}
+@media(prefers-reduced-motion:no-preference){button,nav a,.board a,tbody tr{transition:color 120ms ease-out,background-color 120ms ease-out,border-color 120ms ease-out}}
+.board a:hover{color:var(--ink);text-decoration:underline}
 #count{margin-left:8px;font:12px var(--mono);color:var(--muted)}
 #feed{margin-top:12px;border-top:1px solid var(--line)}
-#feed>div{padding:13px 0;border-bottom:1px solid var(--line)}
+#feed>div{padding:12px 0;border-bottom:1px solid var(--line)}
 #feed code{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
 #feed small{font-size:12px}
-#feed .row+.row{margin-top:3px}
+#feed .row{flex-wrap:nowrap}
+#feed .number{font:12px var(--mono);white-space:nowrap}
+#feed .row+.row{margin-top:4px}
 #idle{padding:24px 0}
 #stats td:not(:first-child),#metrics th:not(:first-child){text-align:right}
 #stats td:first-child,#logs td:nth-child(3),#modelRows td:first-child{min-width:175px;white-space:normal;max-width:370px}
 fieldset{border:0;min-width:0;padding:0}
-#keysForm,#networkForm{display:grid;gap:15px}
+#keysForm,#networkForm{display:grid;gap:16px}
 legend{padding:0 0 16px}
-fieldset input:not([type=checkbox]),fieldset select{display:block;width:100%;margin-top:5px}
-fieldset label{font-size:13px;font-weight:550}
+fieldset input:not([type=checkbox]),fieldset select{display:block;width:100%;margin-top:4px}
+fieldset label{font-size:13px;font-weight:500}
 fieldset .row{justify-content:flex-start}
 .pair,.settings{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .settings>div{padding:20px;min-width:0}
-#external code,#tunnel code,dialog code{display:block;background:var(--wash);padding:10px;margin:8px 0;border-radius:6px;user-select:all}
-.mode{padding:15px 0;border-bottom:1px solid var(--line);font-size:13px}
+#external code,#tunnel code,dialog code{display:block;background:var(--wash);padding:12px;margin:8px 0;border-radius:8px;user-select:all}
+.mode{padding:16px 0;border-bottom:1px solid var(--line);font-size:13px}
 .mode code{color:var(--accent);min-width:66px}
-dialog{background:var(--surface);border:1px solid var(--line);border-radius:10px;width:min(510px,94%);padding:24px;color:var(--ink);box-shadow:0 22px 80px #0009}
+dialog{background:var(--surface);border:1px solid var(--line);border-radius:16px;width:min(510px,94%);padding:24px;color:var(--ink);box-shadow:none}
 dialog::backdrop{background:#000a}
-dialog .row{gap:9px}
+dialog .row{gap:8px}
 [role=status]:not(:empty){font-size:13px}
 @media(max-width:1100px){
 .rail{flex-wrap:wrap;gap:0}
 nav{order:3;width:100%;gap:24px}
-nav a{height:42px}
+nav a{height:44px}
 .brand{height:48px}
 .board,.settings{grid-template-columns:1fr}
 }
 @media(max-width:720px){
-.rail,.wrap{padding-inline:14px}
+.rail,.wrap{padding-inline:16px}
 .wrap{padding-block:20px}
-.brand{font-size:17px;gap:5px}
+.brand{font-size:16px;gap:4px}
 .foot{gap:6px}
-#stream,#sign{font-size:10px}
-nav{gap:18px}
+#stream,#sign{font-size:11px}
+nav{gap:16px}
 nav a{font-size:12px}
 nav svg{display:none}
-.title{font-size:23px}
-.pageHead{margin-bottom:14px}
+.title{font-size:24px}
+.pageHead{margin-bottom:16px}
 #providers{grid-template-columns:1fr}
-#summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .pulse{padding:16px;margin-bottom:20px}
-.pulse .summary+.summary{border:0;padding:0}
+.summary+.summary{border:0;padding:0}
+.summary strong{font-size:20px}
 .pulse small,.summary small{font-size:11px}
-#tape{height:20px}
+#tape{height:24px;gap:1px}
 #address{font-size:11px}#connect{gap:6px}.toolbar input[type=search]{width:100%}
-th,td{padding:9px 12px}
+th,td{padding:8px 12px}
 }
 tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-space:normal;min-width:100px}
-#keyPage fieldset.row{gap:5px;justify-content:start;flex-wrap:nowrap}
+#keyPage fieldset.row{gap:4px;justify-content:start;flex-wrap:nowrap}
 #keyPage td button{margin:0}
-#newKeyTitle{font-size:19px}
+#newKeyTitle{font-size:20px}
 #keysForm .row{flex-wrap:wrap}
 #keysForm .row:last-child{justify-content:end}
 #keyStatus{margin:8px 0}
@@ -185,12 +199,12 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
   <span>Quecto<strong>LLM</strong></span>
 </a>
 <nav aria-label="주 메뉴">
-<a href="#plans"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 7V3m8 4V3M5 7h14v4a7 7 0 0 1-14 0zM12 18v4"/></svg>라우팅 현황</a>
-<a href="#keyPage" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 13a6 6 0 1 0-3-3L3 18v4h4v-3h3v-3zM16 7h.01"/></svg>가상 키</a>
-<a href="#models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>모델</a>
-<a href="#metrics"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v16h17M9 16v-5m5 5V5m5 11V9"/></svg>사용량</a>
-<a href="#logsPage"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8m-8 4h8m-8 4h5"/></svg>요청 로그</a>
-<a href="#connections" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20"/></svg>연결 설정</a>
+<a href="#plans"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M8 7V3m8 4V3M5 7h14v4a7 7 0 0 1-14 0zM12 18v4"/></svg>라우팅 현황</a>
+<a href="#keyPage" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M14 13a6 6 0 1 0-3-3L3 18v4h4v-3h3v-3zM16 7h.01"/></svg>가상 키</a>
+<a href="#models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>모델</a>
+<a href="#metrics"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v16h17M9 16v-5m5 5V5m5 11V9"/></svg>사용량</a>
+<a href="#logsPage"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8m-8 4h8m-8 4h5"/></svg>요청 로그</a>
+<a href="#connections" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20"/></svg>연결 설정</a>
 </nav>
 <div class="foot"><span id="stream" role="status">연결 중</span><small id="sign">LOCAL</small></div>
 </div></header>
@@ -198,7 +212,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <div class="pageHead">
 <div><h1 class="title" id="heading" tabindex="-1">QuectoLLM</h1>
 <p id="intro">서버 상태를 확인하는 중입니다.</p></div>
-<div class="bar" id="connect" hidden><code id="address"></code><button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg>주소 복사</button><p id="help" role="status"></p></div>
+<div class="bar" id="connect" hidden><code id="address"></code><button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg>주소 복사</button><p id="help" role="status"></p></div>
 <div class="row" id="demo" hidden>
 <strong>데모 · 외부 호출 없음</strong><span id="result" role="status"></span>
 <a href="#logsPage">로그 보기</a><button id="replay" class="primary" type="button">자동 전환 시험</button>
@@ -261,18 +275,18 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <div id="summary"></div>
 <div id="activity">
 <div id="tape" aria-hidden="true"></div>
-<div class="row"><small>최근 100회 · 한 칸에 한 번의 시도</small><small>■ 성공　▨ 실패　→ 최신</small></div>
+<div class="row"><small class="hit" id="hits">성공</small><small class="miss" id="misses">실패</small><small>한 칸에 한 번 · 최신 →</small></div>
 </div>
 </div>
 <section id="plans" hidden>
 <div class="board">
 <div>
-<div class="row"><h2>공급자 및 한도<span id="count" role="status"></span></h2><a href="#models" id="signModels">전체 모델 →</a></div>
+<div class="row"><h2>공급자별 잔여량<span id="count" role="status"></span></h2><a href="#models" id="signModels">전체 모델 →</a></div>
 <div id="providers"></div>
 <p id="setup" hidden>공급자 키를 설정한 뒤 서버를 다시 시작하세요. 키 없이 시험하려면 <code>./quectollm -demo</code>로 실행하세요.</p>
 </div>
 <div>
-<div class="row"><h2>최근 요청</h2><a href="#logsPage">전체 로그 →</a></div>
+<div class="row"><h2>최근 호출</h2><a href="#logsPage">전체 로그 →</a></div>
 <div id="feed"></div>
 <p id="idle">아직 라우팅 기록이 없습니다.</p>
 </div>
@@ -540,11 +554,11 @@ const clock = new Intl.DateTimeFormat('ko-KR',{hour12:false,hour:'2-digit',minut
 const names = new Map()
 const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const intros = {
-  keyPage:'기기와 프로젝트별로 키를 발급하고 허용 모델과 요청 한도를 관리합니다.',
-  models:'클라이언트에서 사용할 모델 ID와 지원하는 API 경로를 확인하세요.',
-  plans:'최근 100회 시도 기준 · 갱신 시각은 현지 시간',
-  metrics:'최근 100회 라우팅 시도의 모델별 토큰 사용량과 응답 시간입니다.',
-  logsPage:'자동 전환을 포함한 최근 100회 시도를 현지 시간으로 표시합니다.',
+  keyPage:'기기별 키, 허용 모델, 요청 한도 관리',
+  models:'모델 ID와 지원 API 경로',
+  plans:'최근 100회 시도 · 자동 전환 포함 · 현지 시각',
+  metrics:'최근 100회 시도 기준 · 모델별 토큰과 응답 시간',
+  logsPage:'자동 전환 포함 · 최근 100회 시도 · 현지 시각',
   connections:'외부 기기는 전용 API 포트에 연결하세요. 관리 포트는 이 기기에서만 사용합니다.'
 }
 let canManage=false,ready=false,modelList=[]
@@ -578,7 +592,7 @@ function renderProviders({providers=[],quotas,demo,free_only}){
   canManage=localAdmin && demo===false
   for(const a of document.querySelectorAll('[data-admin]')) a.hidden=!canManage
   el('demo').hidden=!demo
-  el('idle').textContent=demo?'자동 전환 시험을 누르면 요청이 어느 공급자를 거쳤는지 볼 수 있어요.':'첫 요청을 보내면 여기에 라우팅 기록이 표시됩니다.'
+  el('idle').textContent=demo?'자동 전환 시험으로 공급자별 응답을 확인하세요':'첫 요청을 기다리는 중'
   el('sign').textContent=demo?'DEMO':free_only?'FREE':'LOCAL'
   el('connect').hidden=!!demo
   el('policy').textContent=free_only?'무료 모델만 허용 중':''
@@ -597,9 +611,7 @@ function renderProviders({providers=[],quotas,demo,free_only}){
     select.add(new Option(p.name,p.id))
     const card=add(list,'article','')
     const head=add(card,'div','','row')
-    const name=add(head,'h3','')
-    add(name,'span',p.name[0],'mark').setAttribute('aria-hidden','true')
-    name.append(p.name)
+    add(head,'h3',p.name)
     add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
     const models=p.models||[]
     for(const m of models) modelList.push({...m,provider:p.id})
@@ -685,13 +697,15 @@ function renderSummary(){
   const summary=el('summary')
   summary.replaceChildren()
   const success=recent.filter(e=>e.status>=200 && e.status<300)
+  el('hits').textContent='성공 '+success.length+'회'
+  el('misses').textContent='실패 '+(recent.length-success.length)+'회'
   const usage=recent.filter(e=>e.usage)
   const tokens=usage.reduce((n,e)=>n+e.usage.input+e.usage.output,0)
   for(const [label,value] of [
-    ['라우팅 시도',recent.length+'회'],
-    ['성공률',recent.length?Number((success.length*100/recent.length).toFixed(1))+'%':'—'],
+    ['공급자 호출',recent.length+'회'],
+    ['호출 성공률',recent.length?Number((success.length*100/recent.length).toFixed(1))+'%':'—'],
     ['입력 + 출력 토큰',usage.length?number.format(tokens):'—'],
-    ['평균 응답 시간',success.length?number.format(Math.round(success.reduce((n,e)=>n+e.ms,0)/success.length))+' ms':'—']
+    ['평균 응답 시간 (성공)',success.length?number.format(Math.round(success.reduce((n,e)=>n+e.ms,0)/success.length))+' ms':'—']
   ]){
     const box=add(summary,'div','','summary')
     add(box,'small',label)
@@ -740,13 +754,14 @@ function renderActivity() {
   el('idle').hidden=recent.length>0
   for(let i=0;i<100;i++){
     const e=recent[i+recent.length-100]
+    tape.children[i].title=e?[names.get(e.provider) || e.provider,e.model,e.status || '연결 실패',clock.format(new Date(e.time))].join(' · '):''
     tape.children[i].className=!e?'':e.status>=200 && e.status<300?'hit':'miss'
   }
   for(const e of recent.slice(-6).reverse()){
     const item=add(feed,'div','')
     const top=add(item,'div','','row')
     add(top,'code',e.model).title=e.model
-    add(top,'strong',e.status || '연결 실패',e.status>=200 && e.status<300?'tag ok':'tag warn')
+    add(top,'strong',e.status || '연결 실패',e.status>=200 && e.status<300?'hit':'miss')
     const meta=add(item,'div','','row')
     add(meta,'small',names.get(e.provider) || e.provider)
     add(meta,'small',clock.format(new Date(e.time))+' · '+e.ms+' ms','number')
@@ -808,9 +823,9 @@ el('replay').onclick = async () => {
     if (!res.ok) throw Error()
     const selected = res.headers.get('X-Quecto-Model')?.split('/')[0]
     await refresh()
-    el('result').textContent = (names.get(selected) || '대체 모델') + ' 성공 · 로그에서 전환 기록을 확인하세요.'
+    el('result').textContent = (names.get(selected) || '대체 모델') + ' 최종 응답 성공'
   } catch {
-    el('result').textContent = '시험에 실패했습니다. 서버 연결을 확인하세요.'
+    el('result').textContent = '시험 실패 · 서버 연결 확인'
   } finally {
     el('replay').disabled = false
   }
