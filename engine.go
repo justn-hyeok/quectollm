@@ -20,7 +20,7 @@ import (
 type payload map[string]json.RawMessage
 
 func conversation(r *http.Request, p payload, salt []byte) string {
-	for _, name := range []string{"CommandCode-Session-Id", "X-Claude-Code-Session-Id", "Session-Id", "Session_Id", "X-Session-Affinity", "X-Deepseek-Harness-Session-Id", "Agent-Session-Id", "X-Session-Id"} {
+	for _, name := range []string{"CommandCode-Session-Id", "X-OpenCode-Session", "X-Claude-Code-Session-Id", "Session-Id", "Session_Id", "X-Session-Affinity", "X-Deepseek-Harness-Session-Id", "Agent-Session-Id", "X-Session-Id"} {
 		if id := r.Header.Get(name); id != "" && len(id) <= 256 && strings.IndexFunc(id, func(r rune) bool { return r < 32 || r > 126 }) < 0 {
 			return id
 		}
@@ -91,10 +91,16 @@ func backoff(status int, retry string) time.Duration {
 	}
 }
 
-func NewEngine(targets func() []Target, log func(Target, int, time.Duration, time.Time)) http.Handler {
+type recorder func(Target, int, time.Duration, time.Time, *int64, *usage)
+
+func NewEngine(targets func() []Target, log recorder) http.Handler {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout = 90 * time.Second
-	client := &http.Client{Timeout: 15 * time.Minute, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return engine(targets, log, tr)
+}
+
+func engine(targets func() []Target, log recorder, transport http.RoundTripper) http.Handler {
+	client := &http.Client{Timeout: 15 * time.Minute, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	salt := []byte(rand.Text())
 	var mu sync.Mutex
 	paused := map[string]time.Time{}
@@ -210,11 +216,16 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 					}
 				}
 			}
-			if t.Provider == "command" {
+			if t.Provider == "command" || t.Provider == "go" {
 				if session == "" {
 					session = conversation(r, p, salt)
 				}
-				req.Header.Set("CommandCode-Session-Id", session)
+				if t.Provider == "go" {
+					req.Header.Set("X-OpenCode-Session", session)
+					req.Header.Set("User-Agent", "QuectoLLM")
+				} else {
+					req.Header.Set("CommandCode-Session-Id", session)
+				}
 			}
 			t.Key = ""
 			start := time.Now()
@@ -230,11 +241,18 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 					w.Header().Set("X-Quecto-Model", id)
 					w.WriteHeader(status)
 					// Once headers go out, a retry could duplicate tool calls.
+					reader := newUsageReader(res.Header.Get("Content-Type"))
+					var first *int64
 					rc := http.NewResponseController(w)
 					buf := make([]byte, 32<<10)
 					for {
 						n, readErr := res.Body.Read(buf)
 						if n > 0 {
+							if first == nil {
+								ms := time.Since(start).Milliseconds()
+								first = &ms
+							}
+							reader.Feed(buf[:n])
 							if _, e := w.Write(buf[:n]); e != nil {
 								status = 499
 								break
@@ -252,7 +270,7 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 						}
 					}
 					if log != nil {
-						log(t, status, time.Since(start), time.Time{})
+						log(t, status, time.Since(start), time.Time{}, first, reader.Finish())
 					}
 					if status == 502 {
 						panic(http.ErrAbortHandler)
@@ -287,7 +305,7 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 				}
 			}
 			if log != nil {
-				log(t, status, time.Since(start), until)
+				log(t, status, time.Since(start), until, nil, nil)
 			}
 			if d < 0 {
 				break

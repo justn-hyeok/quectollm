@@ -95,3 +95,24 @@ func TestAutoUsesRemainingFreeRouteBeforeSubscription(t *testing.T) {
 		t.Fatalf("expected second free route, got %q", got)
 	}
 }
+
+func TestGoSessionAndStream(t *testing.T) {
+	const body = "data: {\"usage\":{\"prompt_tokens\":32,\"completion_tokens\":8}}\n\ndata: [DONE]\n\n"
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-OpenCode-Session") != "test-room" || r.UserAgent() != "QuectoLLM" {
+			t.Error("missing Go session or client")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(body))
+	}))
+	defer up.Close()
+	j := &journal{}
+	h := NewEngine(func() []Target { return []Target{{Provider: "go", Model: "flash", Base: up.URL}} }, j.record)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","stream":true}`))
+	r.Header.Set("X-OpenCode-Session", "test-room")
+	h.ServeHTTP(w, r)
+	if w.Body.String() != body || len(j.history) != 1 || j.history[0].Usage == nil || j.history[0].Usage.Output != 8 || j.history[0].FirstMS == nil {
+		t.Fatal("stream changed or usage missing")
+	}
+}

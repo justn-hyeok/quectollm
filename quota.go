@@ -1,0 +1,129 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+)
+
+type quota struct {
+	Name      string  `json:"name"`
+	Remaining float64 `json:"remaining"`
+	Reset     string  `json:"reset,omitempty"`
+}
+
+func readQuota(id, key string) []quota {
+	if key == "" {
+		return nil
+	}
+	var url string
+	switch id {
+	case "go":
+		url = goBase + "/v1/usage"
+	case "synthetic":
+		url = "https://api.synthetic.new/v2/quotas"
+	case "command":
+		url = "https://api.commandcode.ai/alpha/billing/credits"
+	default:
+		return nil
+	}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	client := http.Client{
+		Timeout:       4 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	const limit = 256 << 10
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(data) > limit {
+		return nil
+	}
+	return parseQuota(id, data)
+}
+
+func parseQuota(id string, data []byte) []quota {
+	var out []quota
+	add := func(name string, used *float64, limit float64, reset string) {
+		if used == nil || *used < 0 || limit <= 0 {
+			return
+		}
+		if at, err := time.Parse(time.RFC3339, reset); err == nil {
+			reset = at.UTC().Format(time.RFC3339)
+		} else {
+			reset = ""
+		}
+		out = append(out, quota{name, max(0, limit-*used) / limit * 100, reset})
+	}
+	switch id {
+	case "go":
+		var body struct {
+			Usage map[string]struct {
+				Percent  *int
+				ResetsAt string
+				Status   string
+			}
+		}
+		if json.Unmarshal(data, &body) != nil {
+			return nil
+		}
+		for _, w := range []struct{ key, name string }{{"rolling", "5시간"}, {"weekly", "주간"}, {"monthly", "월간"}} {
+			window := body.Usage[w.key]
+			if window.Percent == nil || *window.Percent < 0 || *window.Percent > 100 {
+				continue
+			}
+			if window.Status != "" && window.Status != "ok" && window.Status != "rate-limited" {
+				continue
+			}
+			used := float64(*window.Percent)
+			if window.Status == "rate-limited" {
+				used = 100
+			}
+			add(w.name, &used, 100, window.ResetsAt)
+		}
+	case "synthetic":
+		var body struct {
+			Subscription struct {
+				Requests *float64
+				Limit    float64
+				RenewsAt string
+			}
+		}
+		if json.Unmarshal(data, &body) != nil {
+			return nil
+		}
+		s := body.Subscription
+		add("구독", s.Requests, s.Limit, s.RenewsAt)
+	case "command":
+		var body struct {
+			WindowLimits map[string]struct {
+				Used    *float64
+				Cap     float64
+				ResetAt int64
+			}
+		}
+		if json.Unmarshal(data, &body) != nil {
+			return nil
+		}
+		for _, w := range []struct{ key, name string }{{"fiveHour", "5시간"}, {"weekly", "주간"}} {
+			window := body.WindowLimits[w.key]
+			reset := ""
+			if window.ResetAt > 0 {
+				reset = time.UnixMilli(window.ResetAt).UTC().Format(time.RFC3339)
+			}
+			add(w.name, window.Used, window.Cap, reset)
+		}
+	}
+	return out
+}

@@ -28,7 +28,7 @@ func TestCatalogPolicy(t *testing.T) {
 	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "SYNTHETIC_API_KEY"} {
 		t.Setenv(name, "")
 	}
-	refresh()
+	refresh(false)
 	c := current.Load()
 	if len(c.providers) != 4 || len(c.targets) != 0 {
 		t.Fatal("expected four providers and no routes without keys")

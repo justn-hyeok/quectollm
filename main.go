@@ -19,6 +19,8 @@ import (
 var page []byte
 
 type event struct {
+	Usage    *usage `json:"usage,omitempty"`
+	FirstMS  *int64 `json:"first_ms,omitempty"`
 	Time     string `json:"time"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
@@ -32,8 +34,8 @@ type journal struct {
 	listeners map[chan event]bool
 }
 
-func (j *journal) record(t Target, status int, d time.Duration, until time.Time) {
-	e := event{time.Now().Format(time.RFC3339Nano), t.Provider, t.Model, status, d.Milliseconds(), ""}
+func (j *journal) record(t Target, status int, d time.Duration, until time.Time, first *int64, tokens *usage) {
+	e := event{Time: time.Now().Format(time.RFC3339Nano), Provider: t.Provider, Model: t.Model, Status: status, MS: d.Milliseconds(), FirstMS: first, Usage: tokens}
 	if !until.IsZero() {
 		e.Until = until.Format(time.RFC3339)
 	}
@@ -87,11 +89,16 @@ func routes(secret string) http.Handler {
 		j.Lock()
 		events := append([]event{}, j.history...)
 		j.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"providers": current.Load().providers, "events": events})
+		c := current.Load()
+		json.NewEncoder(w).Encode(map[string]any{"providers": c.providers, "events": events, "quotas": c.quotas, "free_only": c.freeOnly, "demo": c.demo})
 	})
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
+		c := current.Load()
 		ids := []string{"auto", "free", "quality"}
-		for _, t := range current.Load().targets {
+		if c.freeOnly {
+			ids = []string{"free"}
+		}
+		for _, t := range c.targets {
 			ids = append(ids, t.Provider+"/"+t.Model)
 		}
 		var data []map[string]string
@@ -100,7 +107,13 @@ func routes(secret string) http.Handler {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
 	})
-	mux.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j.record))
+	if current.Load().demo {
+		mux.HandleFunc("POST /demo", func(w http.ResponseWriter, r *http.Request) {
+			replay(w, r, j)
+		})
+	} else {
+		mux.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j.record))
+	}
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
@@ -136,7 +149,12 @@ func routes(secret string) http.Handler {
 func main() {
 	addr := flag.String("listen", "127.0.0.1:8787", "listen address")
 	tray := flag.Bool("tray", false, "macOS menu bar")
+	demo := flag.Bool("demo", false, "offline dashboard and fallback simulation")
+	freeOnly := flag.Bool("free-only", false, "allow only models classified as free")
 	flag.Parse()
+	if *demo && *freeOnly {
+		log.Fatal("choose -demo or -free-only")
+	}
 	if flag.NArg() != 0 {
 		log.Fatal("usage: quectollm [flags]")
 	}
@@ -148,12 +166,16 @@ func main() {
 	if !ln.Addr().(*net.TCPAddr).IP.IsLoopback() && secret == "" {
 		log.Fatal("QUECTO_TOKEN required for non-loopback")
 	}
-	refresh()
-	go func() {
-		for range time.Tick(time.Minute) {
-			refresh()
-		}
-	}()
+	if *demo {
+		current.Store(demoCatalog())
+	} else {
+		refresh(*freeOnly)
+		go func() {
+			for range time.Tick(time.Minute) {
+				refresh(*freeOnly)
+			}
+		}()
+	}
 	srv := &http.Server{Handler: routes(secret), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
 	url := "http://" + ln.Addr().String()
 	log.Print(url)

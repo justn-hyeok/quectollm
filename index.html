@@ -31,7 +31,33 @@ button{cursor:pointer;background:var(--mint);color:#10382e;border:none;border-ra
 button:hover{background:white}
 .mode{padding:5px 0;font-size:14px;color:#eff9f7}
 .mode code{flex:none;width:78px;text-align:center;border:1px solid #537570;color:var(--mint);padding:3px 0;border-radius:6px}
-section>.row{margin:32px 0 13px}
+section>.row{margin:26px 0 12px;flex-wrap:wrap;gap:4px 12px}
+[hidden]{display:none!important}
+#demo{background:#fef1d9;border:1px solid #f3ce8c;border-radius:12px;padding:10px 16px;margin-bottom:14px;flex-wrap:wrap;color:#78401e;font-size:14px}
+#demo button{background:#78401e;color:#fff}
+#demo button:hover{background:#592b0d}
+button:disabled{opacity:.7;cursor:wait}
+:focus-visible{outline:3px solid #508cca;outline-offset:-3px}
+#setup{margin-top:12px}
+#policy{color:var(--mint);font-weight:600;font-size:14px}
+#policy:empty{display:none}
+.quota{display:block;padding:0 18px 14px;font-size:13px}
+.quota .row{gap:6px;flex-wrap:wrap}
+.quota small{display:block;font-size:12px}
+progress{display:block;width:100%;height:7px;margin:5px 0;border:0;border-radius:8px;background:#e5ebe8;overflow:hidden;accent-color:currentColor}
+progress::-webkit-progress-bar{background:#e5ebe8}
+progress::-webkit-progress-value{background:currentColor;border-radius:8px}
+progress::-moz-progress-bar{background:currentColor}
+#stats td:first-child{min-width:160px;white-space:normal}
+#stats small{display:block}
+#stats td:not(:first-child),#metrics th:not(:first-child){text-align:right}
+#metrics th,#metrics td{padding:10px 14px}
+#metrics td:nth-child(3){min-width:0}
+#metrics .panel{max-height:345px}
+th{position:sticky;top:0}
+#metrics p{margin-top:8px}
+#statsEmpty{text-align:center;padding:20px}
+
 #providers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,247px),1fr));gap:12px;align-items:start}
 article,.panel{background:var(--paper);border:1px solid var(--line);border-radius:13px;overflow:hidden}
 article>.row,article>p,summary,.model{padding:15px 18px}
@@ -50,7 +76,7 @@ table{border-collapse:collapse;width:100%;text-align:left}
 th,td{padding:12px 18px;white-space:nowrap}
 th{background:#eaf0ed;font-weight:500}
 td{border-top:1px solid var(--line)}
-td:nth-child(3){white-space:normal;min-width:140px}
+tbody#logs td:nth-child(3){white-space:normal;min-width:140px}
 #empty{text-align:center;padding:35px 16px}
 @media(max-width:760px){#connect{grid-template-columns:1fr;gap:14px}th,td{padding:10px}h1{font-size:19px}header{padding:18px 0}.mode{font-size:13px}}
 </style>
@@ -61,6 +87,11 @@ td:nth-child(3){white-space:normal;min-width:140px}
 <h1><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#102f31"/><g fill="none" stroke="#8fe5c8" stroke-width="3" stroke-linecap="round"><circle cx="14" cy="14" r="7"/><path d="M15 15l8 8"/></g></svg>QuectoLLM</h1>
 <small id="stream" role="status">로그 연결 중</small>
 </header>
+<div class="row" id="demo" hidden>
+<strong>모의 데이터 · 외부 호출 없음</strong>
+<span id="result" role="status"></span>
+<button id="replay" type="button">자동 전환 시험</button>
+</div>
 <section id="connect">
 <div>
 <h2>LOCAL API</h2>
@@ -68,14 +99,27 @@ td:nth-child(3){white-space:normal;min-width:140px}
 <p id="help" role="status">클라이언트의 Base URL에 이 주소를 넣고 모델 이름으로 라우팅 방식을 선택하세요.</p>
 </div>
 <div>
-<div class="mode"><code>auto</code>무료부터 시작해 필요하면 유료로 전환</div>
+<p id="policy"></p>
+<div class="mode" id="auto"><code>auto</code>무료부터 시작해 필요하면 유료로 전환</div>
 <div class="mode"><code>free</code>무료로 분류된 모델만 사용</div>
-<div class="mode"><code>quality</code>일반 모델 우선, 실패하면 저가 모델 사용</div>
+<div class="mode" id="quality"><code>quality</code>일반 모델 우선, 실패하면 저가 모델 사용</div>
 </div>
 </section>
 <section>
-<div class="row"><h2>공급자</h2><small id="count" role="status">상태 조회 중</small></div>
+<div class="row"><h2>공급자별 잔여량</h2><small id="count" role="status">상태 조회 중</small></div>
 <div id="providers"></div>
+<p id="setup" hidden>키 없이 먼저 사용하려면 터미널에서 <code>./quectollm -demo</code>로 실행하세요.</p>
+</section>
+<section id="metrics">
+<div class="row"><h2>모델별 사용량</h2><small id="total">최근 100회 시도 기준</small></div>
+<div class="panel" tabindex="0" role="region" aria-label="모델별 사용량">
+<table aria-label="모델별 요청과 토큰, 지연 시간">
+<thead><tr><th>모델 · 공급자</th><th>시도</th><th>성공</th><th>입력 토큰</th><th>출력 토큰</th><th>캐시 토큰</th><th>첫 응답</th><th>소요 시간</th></tr></thead>
+<tbody id="stats"></tbody>
+</table>
+<p id="statsEmpty">요청을 보내면 모델별 통계가 표시됩니다.</p>
+</div>
+<p>시간은 성공한 요청의 평균입니다. 토큰은 제공된 사용량만 합산하며, 기록이 없으면 —로 표시합니다.</p>
 </section>
 <section>
 <div class="row"><h2>실시간 요청 기록</h2><small>최근 100건 · 현지 시각</small></div>
@@ -110,7 +154,14 @@ function add(parent, tag, text, cls='') {
 }
 const clock = new Intl.DateTimeFormat('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'})
 const names = new Map()
-function renderProviders(providers) {
+const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+function renderProviders({providers=[], quotas, demo, free_only}) {
+  el('demo').hidden = !demo
+  el('connect').hidden = !!demo
+  el('policy').textContent = free_only ? '무료 모델만 허용 중' : ''
+  el('quality').hidden = !!free_only
+  el('auto').hidden = !!free_only
+  el('setup').hidden = demo || providers.some(p=>p.enabled)
   const list = el('providers')
   const open = new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.id))
   list.replaceChildren()
@@ -126,6 +177,22 @@ function renderProviders(providers) {
     add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
     const models = p.models || []
     add(card,'p',p.note || (p.enabled?'모델 목록에서 지원 경로를 확인하세요.':'서버에서 공급자를 설정하세요.'))
+    const limits = (quotas?.[p.id] || []).filter(q=>Number.isFinite(q.remaining) && q.remaining>=0 && q.remaining<=100)
+    if (!limits.length) add(card,'small','잔여량 정보 없음','quota')
+    for (const q of limits) {
+      const box = add(card,'div','','quota')
+      const label = add(box,'div','','row')
+      add(label,'span',q.name)
+      const low = q.remaining<=10
+      const prefix = q.remaining===0?'소진 · ':low?'부족 · ':''
+      const amount = q.remaining>0 && q.remaining<0.1 ? '0.1% 미만' : Number(q.remaining.toFixed(1))+'%'
+      add(label,'strong',prefix+amount,low?'warn':'ok')
+      const bar = add(box,'progress','',low?'warn':'ok')
+      bar.max = 100
+      bar.value = q.remaining
+      bar.setAttribute('aria-label',p.name+' '+q.name+' 잔여량')
+      if (Number.isFinite(Date.parse(q.reset))) add(box,'small',dateTime.format(new Date(q.reset))+' 갱신')
+    }
     const details = add(card,'details','')
     details.dataset.id = p.id
     details.open = open.has(p.id)
@@ -152,6 +219,47 @@ function appendEvent(event) {
   if (logs.rows.length>100) logs.deleteRow(-1)
   el('empty').hidden = true
 }
+const number = new Intl.NumberFormat('ko-KR')
+let recent = []
+function summarize(events) {
+  const groups = new Map()
+  for (const e of events) {
+    const id = e.provider+'/'+e.model
+    if (!groups.has(id)) groups.set(id,{model:e.model,provider:e.provider,count:0,success:0,ms:0,first:0,samples:0})
+    const g = groups.get(id)
+    g.count++
+    if (e.status>=200 && e.status<300) {
+      g.success++
+      g.ms += e.ms
+      if (Number.isFinite(e.first_ms)) {
+        g.first += e.first_ms
+        g.samples++
+      }
+    }
+    for (const field of ['input','output','cached']) {
+      const n = e.usage?.[field]
+      if (Number.isFinite(n)) g[field] = (g[field] || 0) + n
+    }
+  }
+  return [...groups.values()].sort((a,b)=>b.count-a.count)
+}
+function renderStats() {
+  const stats = el('stats')
+  stats.replaceChildren()
+  el('statsEmpty').hidden = recent.length>0
+  el('total').textContent = '최근 '+recent.length+'회 시도 · 최대 100회'
+  const average = (ms,n)=>n ? number.format(Math.round(ms/n))+' ms' : '—'
+  for (const g of summarize(recent)) {
+    const row = stats.insertRow()
+    const name = add(row,'td',g.model,'number')
+    add(name,'small',names.get(g.provider) || g.provider)
+    add(row,'td',g.count,'number')
+    add(row,'td',g.success,'number '+(g.success===g.count?'ok':'warn'))
+    for (const n of [g.input,g.output,g.cached]) add(row,'td',n==null?'—':number.format(n),'number')
+    add(row,'td',average(g.first,g.samples),'number')
+    add(row,'td',average(g.ms,g.success),'number')
+  }
+}
 let pending
 async function refresh() {
   const queue = pending = []
@@ -159,8 +267,8 @@ async function refresh() {
     const res = await fetch('/status',{cache:'no-store'})
     if (!res.ok) throw Error()
     const state = await res.json()
-    renderProviders(state.providers || [])
     if (pending !== queue) return
+    renderProviders(state)
     el('logs').replaceChildren()
     el('empty').hidden = false
     el('empty').textContent = '아직 기록이 없습니다. 첫 요청부터 모델별 응답이 여기에 표시됩니다.'
@@ -168,12 +276,30 @@ async function refresh() {
     for (const event of queue) {
       if (!history.some(h=>h.time===event.time && h.provider===event.provider && h.model===event.model)) history.push(event)
     }
-    history.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)).slice(-100).forEach(appendEvent)
+    recent = history.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)).slice(-100)
+    recent.forEach(appendEvent)
+    renderStats()
+    return true
   } catch {
     el('count').textContent = '상태 조회 실패 · 새로고침하세요'
     el('empty').textContent = '서버 연결을 확인하세요.'
   } finally {
     if (pending === queue) pending = null
+  }
+}
+el('replay').onclick = async () => {
+  el('replay').disabled = true
+  el('result').textContent = '시험 중…'
+  try {
+    const res = await fetch('/demo',{method:'POST'})
+    if (!res.ok) throw Error()
+    const selected = res.headers.get('X-Quecto-Model')?.split('/')[0]
+    await refresh()
+    el('result').textContent = (names.get(selected) || '대체 모델') + ' 성공 · 아래에서 전환 기록을 확인하세요.'
+  } catch {
+    el('result').textContent = '시험에 실패했습니다. 서버 연결을 확인하세요.'
+  } finally {
+    el('replay').disabled = false
   }
 }
 const stream = new EventSource('/events')
@@ -192,7 +318,11 @@ stream.onmessage = e => {
   const event = JSON.parse(e.data)
   pending?.push(event)
   if (pending?.length > 100) pending.shift()
+  if (recent.some(h=>h.time===event.time && h.provider===event.provider && h.model===event.model)) return
+  recent.push(event)
+  if (recent.length>100) recent.shift()
   appendEvent(event)
+  renderStats()
 }
 setInterval(refresh,60000)
 refresh()
