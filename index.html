@@ -5,131 +5,190 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QuectoLLM · 라우터</title>
 <style>
+:root{--ink:#121826;--muted:#606c80;--line:#e1e6ee;--wash:#f7f9fc;--blue:#2845ce;--accent:#087554;--warm:#ae3c22;--side:222px;--paper:white}
 *{box-sizing:border-box}
-:root{--ink:#142d31;--muted:#516767;--line:#dbe4e1;--accent:#006c58;--paper:white;--wash:#f4f7f5;--mint:#ccfae3;--warm:#954216}
-body{margin:0;color:var(--ink);background:var(--wash);font:15px/1.55 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-main{width:min(1140px,92%);margin:auto;padding-bottom:4rem}
-header,h1,.row,.bar,summary,.model,.mode{display:flex;align-items:center;gap:12px}
-header,.row,.bar,summary{justify-content:space-between}
-header{padding:26px 0}
-h1,h2,h3,p{margin:0}
-h1{font-size:22px;letter-spacing:-.8px}
-h2{font-size:19px;letter-spacing:-.5px}
-h3{font-size:16px}
-small,p,th{font-size:13px;color:var(--muted)}
-code,time,button,.number,.tag{font:13px/1.5 ui-monospace,Menlo,monospace}
-header small,.tag{border-radius:5px;background:var(--wash);padding:3px 7px;white-space:nowrap}
-.ok{color:var(--accent)}
-.tag.ok,header .ok{background:var(--mint)}
-.warn{color:var(--warm)}
-#connect{display:grid;grid-template-columns:1fr 1fr;gap:24px;background:#102f31;color:#fff;border-radius:18px;padding:clamp(20px,3vw,36px)}
-#connect h2{color:#8fe5c8;letter-spacing:1px;font:600 12px ui-monospace,monospace}
-#connect p{color:#c5dad5}
-#address{font-size:clamp(16px,2vw,22px)}
-.bar{flex-wrap:wrap;justify-content:start;margin:14px 0}
-button{cursor:pointer;background:var(--mint);color:#10382e;border:none;border-radius:7px;padding:8px 13px;font-weight:bold}
-button:hover{background:white}
-.mode{padding:5px 0;font-size:14px;color:#eff9f7}
-.mode code{flex:none;width:78px;text-align:center;border:1px solid #537570;color:var(--mint);padding:3px 0;border-radius:6px}
-section>.row{margin:26px 0 12px;flex-wrap:wrap;gap:4px 12px}
 [hidden]{display:none!important}
-#demo{background:#fef1d9;border:1px solid #f3ce8c;border-radius:12px;padding:10px 16px;margin-bottom:14px;flex-wrap:wrap;color:#78401e;font-size:14px}
-#demo button{background:#78401e;color:#fff}
-#demo button:hover{background:#592b0d}
-button:disabled{opacity:.7;cursor:wait}
-:focus-visible{outline:3px solid #508cca;outline-offset:-3px}
-#setup{margin-top:12px}
-#policy{color:var(--mint);font-weight:600;font-size:14px}
-#policy:empty{display:none}
-.quota{display:block;padding:0 18px 14px;font-size:13px}
-.quota .row{gap:6px;flex-wrap:wrap}
-.quota small{display:block;font-size:12px}
-progress{display:block;width:100%;height:7px;margin:5px 0;border:0;border-radius:8px;background:#e5ebe8;overflow:hidden;accent-color:currentColor}
-progress::-webkit-progress-bar{background:#e5ebe8}
-progress::-webkit-progress-value{background:currentColor;border-radius:8px}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,h3,p,fieldset{margin:0}
+h1{font-size:25px;letter-spacing:-.85px;line-height:1.3}
+h2,legend{font-size:17px;font-weight:650;letter-spacing:-.4px}
+h3{font-size:15px}
+a{color:inherit;text-decoration:none}
+button,input,select{font:inherit;color:inherit;border-radius:7px;border:1px solid #d9dfe9;background:white;font-size:13px;min-height:35px;max-width:100%}
+button,select{cursor:pointer}
+button{font-weight:550;padding:6px 12px;box-shadow:0 1px 2px #11182709;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button:hover,nav a:hover{background:#f2f5fa}
+.primary,#createKey,#saveNetwork,#copySecret{background:var(--ink);color:white;border-color:var(--ink)}
+.primary:hover,#createKey:hover,#saveNetwork:hover,#copySecret:hover{background:#303d55}
+button:disabled{opacity:.55;cursor:wait}
+input,select{padding:7px 11px}
+input[type=checkbox]{min-height:0;accent-color:var(--blue)}
+input[type=search]{width:min(285px,100%);padding-left:32px;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%2364738b' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E") no-repeat 9px center}
+:focus-visible{outline:3px solid #8098ff;outline-offset:1px}
+small,p,.muted,th{color:var(--muted);font-size:13px}
+code,.number,td{font-variant-numeric:tabular-nums}
+code{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+svg{width:18px;height:18px;flex:none;vertical-align:middle}
+.row,.toolbar,.top,.brand,nav a,.crumb,.foot,.title,.bar,.mode{display:flex;align-items:center;gap:10px}
+.row,.top,.foot{justify-content:space-between}
+.row,.toolbar,.bar{flex-wrap:wrap}
+aside{position:fixed;inset:0 auto 0 0;width:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;background:#fcfdff;overflow:auto}
+.brand{min-height:58px;padding:0 19px;font-size:20px;color:var(--blue);letter-spacing:-.8px;font-weight:740;border-bottom:1px solid var(--line)}
+.brand svg{width:28px;height:28px}
+nav{padding:10px}
+nav small{display:block;font-size:10.5px;font-weight:650;text-transform:uppercase;color:#6b788e;letter-spacing:1px;margin:18px 12px 8px}
+nav a{padding:9px 12px;border-radius:7px;color:#354157;font-size:14px;margin:2px 0;font-weight:500}
+nav a[aria-current]{color:#1935b6;background:#eaf0ff;font-weight:650}
+.foot{margin-top:auto;padding:16px 20px;border-top:1px solid var(--line);font-size:12px}
+main{margin-left:var(--side)}
+.top{height:58px;border-bottom:1px solid var(--line);padding:0 30px}
+.crumb{font-size:13px;color:var(--muted)}
+.crumb strong{color:var(--ink);font-weight:550}
+#stream{font-size:12px}
+.wrap{padding:30px clamp(22px,3vw,52px) 60px;max-width:1560px;margin:auto}
+.title svg{width:24px;height:24px}
+#intro{margin:8px 0 23px;font-size:14px}
+#demo{background:#f2f5ff;border:1px solid #dce4ff;border-radius:9px;padding:10px 14px;margin-bottom:24px;color:#2944b3;font-size:13px}
+#demo span{flex:1}
+#connect{position:relative}
+#address{color:#45516a}
+#help{position:absolute;right:0;top:100%;background:white;z-index:1}
+#help:empty,#policy:empty{display:none}
+#policy{color:var(--blue)}
+.panel,.sheet,.summary{border:1px solid var(--line);border-radius:10px;background:white;overflow:auto}
+.panel{margin:15px 0 10px;max-height:65vh}
+.sheet .panel{border:0;border-top:1px solid var(--line);margin:0;border-radius:0}
+.sheet{margin:16px 0}
+.toolbar{gap:9px;margin:14px 0}
+.sheet>.toolbar,.panel>.toolbar{margin:0;padding:14px}
+.toolbar button:last-child{margin-left:auto}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+th,td{padding:13px 16px;border-bottom:1px solid #edf0f5;white-space:nowrap}
+th{position:sticky;top:0;background:var(--wash);font-weight:550;font-size:12px;z-index:1}
+td{font-size:13px;vertical-align:middle}
+td small{display:block;font-size:12px}
+tr:last-child td{border:0}
+tbody tr:hover{background:#fafbfe}
+td button{font-size:12px;min-height:29px;padding:4px 9px}
+td button+button{margin-left:5px}
+#keys td:first-child,#keys td:nth-child(3),#keys td:nth-child(4){white-space:normal;min-width:105px;max-width:280px}
+.tag{display:inline-block;padding:2px 8px;background:#edf0f6;color:#4e5c73;border-radius:5px;font-size:12px;font-weight:550;white-space:nowrap}
+.ok{color:var(--accent)}.tag.ok{background:#dcf7ea}
+.warn,.remove{color:var(--warm)}.tag.warn{background:#fff0e7}
+.empty,#statsEmpty,#empty{padding:46px 12px;text-align:center;color:var(--muted)}
+#providers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:15px}
+article{border:1px solid var(--line);border-radius:11px;padding:20px;display:flex;flex-direction:column;gap:10px}
+article h3{display:flex;align-items:center;gap:10px}
+.mark{display:inline-grid;place-items:center;width:30px;height:30px;font-size:13px;background:#ecedff;color:#3c43a2;border-radius:8px;font-weight:700}
+article:nth-child(2) .mark{background:#e9eff4;color:#202d42}
+article:nth-child(3) .mark{background:#def5fb;color:#166c8d}
+article:nth-child(4) .mark{background:#fcf1df;color:#89521f}
+article a{align-self:flex-start;font-size:13px;color:var(--blue);margin-top:auto;padding-top:8px}
+.quota{font-size:13px}
+.quota small{font-size:12px}
+progress{display:block;width:100%;height:6px;border:0;border-radius:10px;background:#edf0f5;overflow:hidden;margin:6px 0;accent-color:currentColor}
+progress::-webkit-progress-bar{background:#edf0f5}
+progress::-webkit-progress-value{background:currentColor}
 progress::-moz-progress-bar{background:currentColor}
-#stats td:first-child{min-width:160px;white-space:normal}
-#stats small{display:block}
+#setup,#modelCount{margin:14px 0}
+#summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:24px}
+.summary{padding:16px}
+.summary strong{display:block;font-size:22px;margin-top:4px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
 #stats td:not(:first-child),#metrics th:not(:first-child){text-align:right}
-#metrics th,#metrics td{padding:10px 14px}
-#metrics td:nth-child(3){min-width:0}
-#metrics .panel{max-height:345px}
-th{position:sticky;top:0}
-#metrics p{margin-top:8px}
-#statsEmpty{text-align:center;padding:20px}
-
-#providers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,247px),1fr));gap:12px;align-items:start}
-article,.panel{background:var(--paper);border:1px solid var(--line);border-radius:13px;overflow:hidden}
-article>.row,article>p,summary,.model{padding:15px 18px}
-article>p{padding-top:0;min-height:55px}
-summary,.model{border-top:1px solid var(--line);font-size:13px}
-summary{cursor:pointer;list-style:none;font-weight:600}
-summary::-webkit-details-marker{display:none}
-summary:after{content:"+";font:18px monospace}
-details[open] summary:after{content:"−"}
-summary:hover{background:var(--wash)}
-.model{align-items:start;gap:8px}
-.model code,.model small{display:block}
-.model small{font-size:12px}
-.panel{overflow:auto}
-table{border-collapse:collapse;width:100%;text-align:left}
-th,td{padding:12px 18px;white-space:nowrap}
-th{background:#eaf0ed;font-weight:500}
-td{border-top:1px solid var(--line)}
-tbody#logs td:nth-child(3){white-space:normal;min-width:140px}
-#empty{text-align:center;padding:35px 16px}
-@media(max-width:760px){#connect{grid-template-columns:1fr;gap:14px}th,td{padding:10px}h1{font-size:19px}header{padding:18px 0}.mode{font-size:13px}}
-#admin{margin-top:14px}
-#admin>summary{border:none;font-size:15px}
-.adminGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr));gap:22px;padding:0 18px 18px}
-.adminGrid>div{min-width:0}
-#admin .entry fieldset{display:flex;margin:8px 0 0}
-#admin fieldset{margin:0 0 10px;padding:0;border:none;min-width:0;display:grid;gap:10px;font-size:13px}
-#admin legend{font-size:16px;font-weight:650;padding:0 0 10px}
-#admin input:not([type=checkbox]),#admin select{display:block;background:white;border:1px solid #b5c6c2;border-radius:7px;font:inherit;font-size:15px;color:var(--ink);width:100%;padding:8px;margin-top:4px}
-#admin input[type=checkbox]{accent-color:var(--accent)}
-#admin .row{flex-wrap:wrap;gap:8px}
-#admin .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#admin button:hover,dialog button:hover{background:#a6f0ce}
-#admin .entry{border-top:1px solid var(--line);padding:10px 0}
-#admin .entry small{display:block}
-#admin code,dialog code{display:block;background:var(--wash);border-radius:6px;padding:8px;margin:5px 0;user-select:all;word-break:break-all}
-#admin .remove{background:#fff0ea;color:var(--warm)}
-dialog{width:min(450px,90%);padding:24px;border:0;border-radius:16px;color:var(--ink)}
-dialog::backdrop{background:#092c30aa}
-dialog code{margin:16px 0}
+#stats td:first-child,#logs td:nth-child(3),#modelRows td:first-child{min-width:175px;white-space:normal;max-width:370px}
+fieldset{border:0;min-width:0;padding:0}
+#keysForm,#networkForm{display:grid;gap:15px}
+legend{padding:0 0 16px}
+fieldset input:not([type=checkbox]),fieldset select{display:block;width:100%;margin-top:5px}
+fieldset label{font-size:13px;font-weight:550}
+fieldset .row{justify-content:flex-start}
+.pair,.settings{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.settings>div{padding:20px;min-width:0}
+#external code,#tunnel code,dialog code{display:block;background:var(--wash);padding:10px;margin:8px 0;border-radius:6px;user-select:all}
+.mode{padding:15px 0;border-bottom:1px solid var(--line);font-size:13px}
+.mode code{color:var(--blue);min-width:66px}
+dialog{border:1px solid var(--line);border-radius:14px;width:min(510px,94%);padding:24px;color:var(--ink);box-shadow:0 22px 80px #12204226}
+dialog::backdrop{background:#10182b66}
+dialog .row{gap:9px}
+[role=status]:not(:empty){font-size:13px}
+@media(max-width:950px){
+:root{--side:186px}.brand{font-size:18px;padding:0 12px}
+#providers,.settings{grid-template-columns:1fr}
+#summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.crumb span,.crumb svg{display:none}
+}
+@media(max-width:720px){
+aside{position:static;width:100%;border-right:0;overflow:visible}.brand{min-height:48px}
+nav{display:flex;gap:4px;overflow:auto;padding:6px 12px;border-bottom:1px solid var(--line)}
+nav small,.crumb{display:none}nav a{white-space:nowrap;font-size:13px;padding:8px 10px}
+.foot{position:absolute;top:4px;right:0;padding:10px 13px;border:0}
+main{margin-left:0}.wrap{padding:22px 14px}.top{padding:0 14px;height:auto;min-height:48px}
+#address{font-size:11px}#connect{gap:6px}.toolbar input[type=search]{width:100%}
+th,td{padding:11px 12px}.summary{padding:12px}.summary strong{font-size:18px}
+}
+tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-space:normal;min-width:100px}
+#keyPage fieldset.row{gap:5px;justify-content:start;flex-wrap:nowrap}
+#keyPage td button{margin:0}
+#newKeyTitle{font-size:19px}
+#keysForm .row{flex-wrap:wrap}
+#keysForm .row:last-child{justify-content:end}
+#keyStatus{margin:8px 0}
+#models .panel{min-height:130px}
+#modelRows td:first-child code{font-size:13px;color:#18366b}
+#heading:focus{outline:none}
+#sign{font-weight:600;color:#3858cd}
+#demo a{text-decoration:underline}
+@media(max-width:460px){#demo span{flex-basis:100%}.pair{grid-template-columns:1fr}.toolbar button:last-child{margin-left:0}.top{padding:8px 12px}#connect{width:100%;justify-content:space-between}#address{max-width:65%}}
 </style>
 </head>
 <body>
+<aside>
+<div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#2946df"/><g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><circle cx="14" cy="14" r="7"/><path d="M15 15l8 8"/></g></svg> QuectoLLM</div>
+<nav aria-label="주 메뉴">
+<small>AI Gateway</small>
+<a href="#keyPage" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 13a6 6 0 1 0-3-3L3 18v4h4v-3h3v-3zM16 7h.01"/></svg>가상 키</a>
+<a href="#models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>모델 및 엔드포인트</a>
+<a href="#plans"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 7V3m8 4V3M5 7h14v4a7 7 0 0 1-14 0zM12 18v4"/></svg>공급자 및 한도</a>
+<small>Observability</small>
+<a href="#metrics"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v16h17M9 16v-5m5 5V5m5 11V9"/></svg>사용량</a>
+<a href="#logsPage"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8m-8 4h8m-8 4h5"/></svg>요청 로그</a>
+<small data-admin hidden>Settings</small>
+<a href="#connections" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20"/></svg>연결 설정</a>
+</nav>
+<div class="foot"><span id="stream" role="status">연결 중</span><small id="sign">LOCAL</small></div>
+</aside>
 <main>
-<header>
-<h1><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#102f31"/><g fill="none" stroke="#8fe5c8" stroke-width="3" stroke-linecap="round"><circle cx="14" cy="14" r="7"/><path d="M15 15l8 8"/></g></svg>QuectoLLM</h1>
-<small id="stream" role="status">로그 연결 중</small>
+<header class="top">
+<div class="crumb"><span>QuectoLLM</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg><strong id="crumb"></strong></div>
+<div class="bar" id="connect" hidden><code id="address"></code><button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg>주소 복사</button><p id="help" role="status"></p></div>
 </header>
+<div class="wrap">
 <div class="row" id="demo" hidden>
-<strong>모의 데이터 · 외부 호출 없음</strong>
-<span id="result" role="status"></span>
-<button id="replay" type="button">자동 전환 시험</button>
+<strong>데모 · 외부 호출 없음</strong><span id="result" role="status"></span>
+<a href="#logsPage">로그 보기</a><button id="replay" type="button">자동 전환 시험</button>
 </div>
-<section id="connect">
+<h1 class="title" id="heading" tabindex="-1">QuectoLLM</h1>
+<p id="intro">서버 상태를 확인하는 중입니다.</p>
+<p id="failure" class="warn" role="alert"></p>
+<section id="keyPage" hidden>
 <div>
-<h2>LOCAL API</h2>
-<div class="bar"><code id="address"></code><button id="copy">주소 복사</button></div>
-<p id="help" role="status">클라이언트의 Base URL에 이 주소를 넣고 모델 이름으로 라우팅 방식을 선택하세요.</p>
+<div class="toolbar">
+<input type="search" id="keySearch" aria-label="가상 키 검색" placeholder="이름, 공급자, 모델 검색">
+<select id="keyFilter" aria-label="키 상태"><option value="">모든 상태</option><option value="active">활성</option><option value="paused">일시정지</option></select>
+<button id="refreshKeys">새로고침</button>
+<button class="primary" id="newKey" disabled>+ 새 키 만들기</button>
 </div>
-<div>
-<p id="policy"></p>
-<div class="mode" id="auto"><code>auto</code>무료부터 시작해 필요하면 유료로 전환</div>
-<div class="mode"><code>free</code>무료로 분류된 모델만 사용</div>
-<div class="mode" id="quality"><code>quality</code>일반 모델 우선, 실패하면 저가 모델 사용</div>
+<p id="keyStatus" class="muted" role="status"></p>
+<div class="panel" tabindex="0" role="region" aria-label="가상 키 목록">
+<table aria-label="발급한 가상 키">
+<thead><tr><th>이름</th><th>상태</th><th>공급자 및 모델</th><th>요청 수 / 한도</th><th>분당 한도</th><th>관리</th></tr></thead>
+<tbody id="keys"></tbody>
+</table>
+<p id="keysEmpty" class="empty" hidden></p>
 </div>
-</section>
-<details id="admin" class="panel" hidden>
-<summary>가상 키 및 외부 연결</summary>
-<div class="adminGrid">
-<div>
+<dialog id="newKeyDialog" aria-labelledby="newKeyTitle">
 <fieldset id="keysForm" disabled>
-<legend>가상 키 발급</legend>
+<legend id="newKeyTitle">새 키 만들기</legend>
 <label>사용처<input id="keyName" required pattern=".*\S.*" placeholder="예시 · 작업용 노트북" autocomplete="off"></label>
 <div class="pair">
 <label>분당 요청 수<input id="rpm" type="number" min="1" required value="60"></label>
@@ -146,13 +205,39 @@ dialog code{margin:16px 0}
 </div>
 <label>허용 모델 · 비워 두면 전체<input id="allowedModels" placeholder="go/glm-5.4, synthetic/syn:small:text"></label>
 <p>공급자/모델 ID를 쉼표로 구분하세요. 실패한 요청도 한도에 포함됩니다. 외부 기기에는 가상 키만 전달하세요.</p>
-<button type="button" id="createKey">가상 키 발급</button>
-</fieldset>
-<p id="keyStatus" role="status"></p>
-<div id="keys"></div>
+<p id="createStatus" role="status" class="warn"></p>
+<div class="row">
+<button type="button" id="cancelKey">취소</button>
+<button type="button" class="primary" id="createKey">가상 키 발급</button>
 </div>
-<div>
-<fieldset id="networkForm" disabled>
+</fieldset>
+</dialog>
+</div>
+</section>
+<dialog id="issued" aria-labelledby="issuedTitle">
+<h2 id="issuedTitle">가상 키를 저장하세요</h2>
+<p>닫으면 다시 볼 수 없습니다. 안전한 곳에 복사하세요.</p>
+<code id="secret"></code>
+<div class="row"><button id="copySecret">키 복사</button><button id="closeSecret">닫기</button></div>
+<p id="copyResult" role="status"></p>
+</dialog>
+
+<section id="plans" hidden>
+<div class="row"><strong id="count" role="status"></strong><a href="#models" id="signModels">전체 모델 보기 →</a></div>
+<div id="providers"></div>
+<p id="setup" hidden>공급자 키를 설정한 뒤 서버를 다시 시작하세요. 키 없이 시험하려면 <code>./quectollm -demo</code>로 실행하세요.</p>
+</section>
+<section id="models" hidden>
+<div class="sheet">
+<div class="toolbar"><input id="modelSearch" type="search" aria-label="모델 검색" placeholder="모델 ID 검색"><select aria-label="공급자" id="providerFilter"></select><select aria-label="가격 등급" id="tierFilter"><option value="">모든 등급</option><option value="0">무료</option><option value="1">저가</option><option value="2">기본</option></select><select id="apiFilter" aria-label="API 경로"><option value="">모든 API</option><option>chat/completions</option><option>messages</option><option>responses</option></select><button id="reload">새로고침</button></div>
+<div class="panel" tabindex="0" role="region" aria-label="모델 목록"><table><thead><tr><th>모델 ID</th><th>공급자</th><th>등급</th><th>지원 API</th><th>작업</th></tr></thead><tbody id="modelRows"></tbody></table>
+<p class="empty" id="noModels"></p></div>
+</div>
+<small id="modelCount" role="status"></small>
+</section>
+<section id="connections" hidden>
+<div class="settings">
+<div class="panel"><fieldset id="networkForm" disabled>
 <legend>외부 API 연결</legend>
 <p id="currentMode" class="ok"></p>
 <div id="external"></div>
@@ -174,21 +259,16 @@ dialog code{margin:16px 0}
 </fieldset>
 <p id="netStatus" role="status"></p>
 </div>
+<div class="panel"><h2>로컬 라우팅</h2><p>OpenAI 클라이언트에는 상단 주소를 사용하세요. Anthropic 클라이언트에서는 마지막 /v1을 빼세요.</p>
+<p id="policy"></p>
+<div class="mode" id="auto"><code>auto</code>무료부터 시작해 필요하면 유료로 전환</div>
+<div class="mode"><code>free</code>무료로 분류된 모델만 사용</div>
+<div class="mode" id="quality"><code>quality</code>일반 모델 우선, 실패하면 저가 모델 사용</div>
 </div>
-</details>
-<dialog id="issued" aria-labelledby="issuedTitle">
-<h2 id="issuedTitle">가상 키를 저장하세요</h2>
-<p>닫으면 다시 볼 수 없습니다. 안전한 곳에 복사하세요.</p>
-<code id="secret"></code>
-<div class="row"><button id="copySecret">키 복사</button><button id="closeSecret">닫기</button></div>
-<p id="copyResult" role="status"></p>
-</dialog>
-<section>
-<div class="row"><h2>공급자별 잔여량</h2><small id="count" role="status">상태 조회 중</small></div>
-<div id="providers"></div>
-<p id="setup" hidden>키 없이 먼저 사용하려면 터미널에서 <code>./quectollm -demo</code>로 실행하세요.</p>
+</div>
 </section>
-<section id="metrics">
+<section id="metrics" hidden>
+<div id="summary"></div>
 <div class="row"><h2>모델별 사용량</h2><small id="total">최근 100회 시도 기준</small></div>
 <div class="panel" tabindex="0" role="region" aria-label="모델별 사용량">
 <table aria-label="모델별 요청과 토큰, 지연 시간">
@@ -199,8 +279,8 @@ dialog code{margin:16px 0}
 </div>
 <p>시간은 성공한 요청의 평균입니다. 토큰은 제공된 사용량만 합산하며, 기록이 없으면 —로 표시합니다.</p>
 </section>
-<section>
-<div class="row"><h2>실시간 요청 기록</h2><small>최근 100건 · 현지 시각</small></div>
+<section id="logsPage" hidden>
+<div class="toolbar"><input type="search" id="logSearch" aria-label="로그 검색" placeholder="모델, 공급자, 응답 코드 검색"><select id="logFilter" aria-label="응답 필터"><option value="">모든 응답</option><option value="success">성공</option><option value="failure">실패</option></select><small id="logCount"></small></div>
 <div class="panel" tabindex="0" role="region" aria-label="요청 기록">
 <table aria-label="모델별 라우팅 시도">
 <thead><tr><th>시각</th><th>공급자</th><th>모델</th><th>응답</th><th>소요 시간</th><th>재시도 가능 시각</th></tr></thead>
@@ -209,6 +289,7 @@ dialog code{margin:16px 0}
 <p id="empty">기록을 불러오는 중입니다.</p>
 </div>
 </section>
+</div>
 </main>
 <script>
 const el = id => document.getElementById(id)
@@ -217,7 +298,8 @@ address.textContent = location.origin + '/v1'
 el('copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText(address.textContent)
-    el('help').textContent = 'Base URL을 복사했습니다.'
+    el('help').textContent = '복사했습니다.'
+    setTimeout(()=>el('help').textContent='',1800)
   } catch {
     getSelection().selectAllChildren(address)
     el('help').textContent = '선택한 주소를 직접 복사하세요.'
@@ -232,7 +314,7 @@ function add(parent, tag, text, cls='') {
 }
 const localAdmin = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
 async function admin(path, method='GET', body) {
-  if (!localAdmin || el('admin').hidden) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
+  if (!canManage) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
   const res = await fetch('/admin/'+path, {
     method,cache:'no-store',redirect:'error',
     headers:{'X-Quecto-Admin':'1','Content-Type':'application/json'},
@@ -255,35 +337,53 @@ async function runAdmin(status, button, action) {
 }
 const counters = new Map()
 function updateCounter(k) {
-  const counter = counters.get(k.id)
-  if (counter) counter.textContent = '요청 '+k.requests+' / '+(k.limit || '무제한')+' · 분당 '+(k.rpm?k.rpm+'회':'무제한')
+  const item = counters.get(k.id)
+  if (item) item.count.textContent = k.requests.toLocaleString('ko-KR')+' / '+(k.limit?k.limit.toLocaleString('ko-KR'):'무제한')
 }
 setInterval(async ()=>{
-  if (!el('admin').open || el('admin').hidden || document.hidden || !counters.size) return
+  if (!el('keyPage').getClientRects().length || document.hidden || !counters.size) return
   try {
-    const keys = await admin('keys') || []
-    for (const k of keys) updateCounter(k)
+    for (const k of await admin('keys') || []) updateCounter(k)
   } catch {
     el('keyStatus').textContent = '요청 수 갱신 실패'
   }
 },15000)
+function filterKeys() {
+  const query = el('keySearch').value.trim().toLowerCase()
+  const state = el('keyFilter').value
+  let shown = 0
+  for (const item of counters.values()) {
+    item.row.hidden = !item.search.includes(query) || !!state && state!==item.state
+    if (!item.row.hidden) shown++
+  }
+  el('keyStatus').textContent=shown+'개 표시 · 전체 '+counters.size+'개'
+  el('keysEmpty').hidden = shown>0
+  el('keysEmpty').textContent = counters.size?'조건에 맞는 키가 없습니다.':'아직 발급한 키가 없습니다. 새 키를 만들어 기기별 사용량을 관리하세요.'
+}
+el('keySearch').oninput = el('keyFilter').onchange = filterKeys
+el('refreshKeys').onclick = ()=>runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
 async function loadKeys() {
   const keys = await admin('keys') || []
   counters.clear()
   el('keys').replaceChildren()
   for (const k of keys) {
-    const row = add(el('keys'),'div','','entry')
-    const head = add(row,'div','','row')
-    add(head,'strong',k.name)
-    add(head,'span',k.paused?'일시정지':'활성',k.paused?'tag warn':'tag ok')
-    counters.set(k.id,add(row,'small',''))
+    const row = el('keys').insertRow()
+    add(row,'th',k.name).scope = 'row'
+    add(row.insertCell(),'span',k.paused?'일시정지':'활성',k.paused?'tag warn':'tag ok')
+    const scope = row.insertCell()
+    const providers = (k.providers || []).map(id=>names.get(id) || id).join(', ') || '전체 공급자'
+    const models = k.models?.join(', ') || '전체 모델'
+    add(scope,'div',providers)
+    add(scope,'small',models,'muted')
+    counters.set(k.id,{row,count:row.insertCell(),state:k.paused?'paused':'active',
+      search:[k.name,providers,models,...(k.providers || [])].join(' ').toLowerCase()})
     updateCounter(k)
-    add(row,'small',(k.providers?.join(', ') || '전체 공급자')+' · '+(k.models?.join(', ') || '전체 모델'))
-    const buttons = add(row,'fieldset','','row')
+    add(row,'td',k.rpm || '무제한')
+    const buttons = add(row.insertCell(),'fieldset','','row')
     buttons.setAttribute('aria-label',k.name+' 관리')
     const path = 'keys/'+encodeURIComponent(k.id)
     for (const remove of [false,true]) {
-      const button = add(buttons,'button',remove?'삭제':k.paused?'재개':'일시정지',remove?'remove':'')
+      const button = add(buttons,'button',remove?'삭제':k.paused?'재개':'일시정지',remove?'warn':'')
       button.onclick = () => {
         if (remove && !confirm(k.name+' 키를 삭제할까요? 이 키를 쓰는 기기에서 더 이상 연결할 수 없습니다.')) return
         runAdmin(el('keyStatus'),buttons,async ()=>{
@@ -293,31 +393,45 @@ async function loadKeys() {
       }
     }
   }
-  el('keysForm').disabled = false
-  return '발급한 키 '+keys.length+'개'
+  filterKeys()
+  el('newKey').disabled = el('keysForm').disabled = false
+  return el('keyStatus').textContent
 }
+el('newKey').onclick = ()=>{
+  el('createStatus').textContent = ''
+  for (const input of el('keysForm').querySelectorAll('input')) {
+    if (input.type==='checkbox') input.checked = false
+    else input.value = input.defaultValue
+  }
+  el('newKeyDialog').showModal()
+  el('keyName').focus()
+}
+el('cancelKey').onclick = ()=>el('newKeyDialog').close()
+el('newKeyDialog').oncancel = e=>{ if (el('keysForm').disabled) e.preventDefault() }
 el('createKey').onclick = () => {
   const fields = el('keysForm')
   for (const input of fields.querySelectorAll('input')) if (!input.reportValidity()) return
   const models = el('allowedModels').value.split(',').map(m=>m.trim()).filter(Boolean)
   if ((!models.length && el('allowedModels').value.trim()) || models.some(m=>!/^(command|go|synthetic|openrouter)\/[^\s]+$/.test(m))) {
-    el('keyStatus').textContent='공급자/모델 ID를 입력하세요.'
+    el('createStatus').textContent='공급자/모델 ID를 입력하세요.'
     return
   }
   const providers=[...fields.querySelectorAll('input:checked')].map(i=>i.value)
   if (providers.length && models.some(m=>!providers.includes(m.split('/')[0]))) {
-    el('keyStatus').textContent='선택한 공급자의 모델만 입력하세요.'
+    el('createStatus').textContent='선택한 공급자의 모델만 입력하세요.'
     return
   }
-  runAdmin(el('keyStatus'),fields,async ()=>{
+  runAdmin(el('createStatus'),fields,async ()=>{
     const data = await admin('keys','POST',{
       name:el('keyName').value.trim(),rpm:el('rpm').valueAsNumber,limit:el('limit').valueAsNumber,
       providers,models
     })
+    el('newKeyDialog').close()
     el('secret').textContent = data.secret
     el('issued').showModal()
-    el('keyName').value = ''
-    return loadKeys()
+    el('keySearch').value = el('keyFilter').value = ''
+    await runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
+    return ''
   })
 }
 function clearSecret() {
@@ -369,40 +483,70 @@ el('saveNetwork').onclick = () => {
     return '연결 설정을 적용했습니다.'
   })
 }
-el('admin').ontoggle = () => {
-  if (!el('admin').open || el('admin').hidden) return
-  runAdmin(el('keyStatus'),el('keysForm'),loadKeys)
-  runAdmin(el('netStatus'),el('networkForm'),async ()=>{
-    displayNetwork(await admin('network'))
-    return ''
-  })
-}
 const clock = new Intl.DateTimeFormat('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'})
 const names = new Map()
 const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-function renderProviders({providers=[], quotas, demo, free_only}) {
-  el('demo').hidden = !demo
-  el('connect').hidden = !!demo
-  el('admin').hidden = !localAdmin || demo!==false
-  el('policy').textContent = free_only ? '무료 모델만 허용 중' : ''
-  el('quality').hidden = !!free_only
-  el('auto').hidden = !!free_only
-  el('setup').hidden = demo || providers.some(p=>p.enabled)
-  const list = el('providers')
-  const open = new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.id))
+const intros = {
+  keyPage:'기기와 프로젝트별로 키를 발급하고 허용 모델과 요청 한도를 관리합니다.',
+  models:'클라이언트에서 사용할 모델 ID와 지원하는 API 경로를 확인하세요.',
+  plans:'공급자별 잔여량과 다음 갱신 시각을 현지 시간으로 표시합니다.',
+  metrics:'최근 100회 라우팅 시도의 모델별 토큰 사용량과 응답 시간입니다.',
+  logsPage:'자동 전환을 포함한 최근 100회 시도를 현지 시간으로 표시합니다.',
+  connections:'외부 기기는 전용 API 포트에 연결하세요. 관리 포트는 이 기기에서만 사용합니다.'
+}
+let canManage=false,ready=false,modelList=[]
+const links=[...document.querySelectorAll('nav a')]
+function navigate(){
+  if (!ready) return
+  const link=links.find(a=>!a.hidden && a.hash===location.hash) || links.find(a=>a.hash===(canManage?'#keyPage':'#plans'))
+  for(const a of links){
+    el(a.hash.slice(1)).hidden=a!==link
+    if (a===link) a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  }
+  const id=link.hash.slice(1)
+  document.title=link.textContent+' · QuectoLLM'
+  el('heading').replaceChildren(link.querySelector('svg').cloneNode(true),link.textContent)
+  el('crumb').textContent=link.textContent
+  el('intro').textContent=intros[id]
+  if(id==='keyPage') runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
+  if(id==='connections') runAdmin(el('netStatus'),el('networkForm'),async ()=>{
+    displayNetwork(await admin('network'))
+    return ''
+  })
+  window.scrollTo(0,0)
+  if(location.hash) el('heading').focus({preventScroll:true})
+}
+window.addEventListener('hashchange',navigate)
+function renderProviders({providers=[],quotas,demo,free_only}){
+  canManage=localAdmin && demo===false
+  for(const a of document.querySelectorAll('[data-admin]')) a.hidden=!canManage
+  el('demo').hidden=!demo
+  el('sign').textContent=demo?'DEMO':free_only?'FREE':'LOCAL'
+  el('connect').hidden=!!demo
+  el('policy').textContent=free_only?'무료 모델만 허용 중':''
+  el('quality').hidden=el('auto').hidden=!!free_only
+  const active=providers.filter(p=>p.enabled).length
+  el('count').textContent='활성 공급자 '+active+' / '+providers.length
+  el('setup').hidden=demo || active>0
+  const list=el('providers')
   list.replaceChildren()
   names.clear()
-  const active = providers.filter(p=>p.enabled).length
-  el('count').textContent = active + ' / ' + providers.length + ' 활성'
-  if (!providers.length) add(list,'p','공급자가 없습니다. 서버 설정을 확인하세요.')
-  for (const p of providers) {
+  modelList=[]
+  const select=el('providerFilter'), selected=select.value
+  select.replaceChildren(new Option('모든 공급자',''))
+  for(const p of providers){
     names.set(p.id,p.name)
-    const card = add(list,'article','')
-    const head = add(card,'div','','row')
-    add(head,'h3',p.name)
+    select.add(new Option(p.name,p.id))
+    const card=add(list,'article','')
+    const head=add(card,'div','','row')
+    const name=add(head,'h3','')
+    add(name,'span',p.name[0],'mark').setAttribute('aria-hidden','true')
+    name.append(p.name)
     add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
-    const models = p.models || []
-    add(card,'p',p.note || (p.enabled?'모델 목록에서 지원 경로를 확인하세요.':'서버에서 공급자를 설정하세요.'))
+    const models=p.models||[]
+    for(const m of models) modelList.push({...m,provider:p.id})
+    add(card,'p',p.note || '연결 설정을 확인하세요.')
     const limits = (quotas?.[p.id] || []).filter(q=>Number.isFinite(q.remaining) && q.remaining>=0 && q.remaining<=100)
     if (!limits.length) add(card,'small','잔여량 정보 없음','quota')
     for (const q of limits) {
@@ -419,18 +563,82 @@ function renderProviders({providers=[], quotas, demo, free_only}) {
       bar.setAttribute('aria-label',p.name+' '+q.name+' 잔여량')
       if (Number.isFinite(Date.parse(q.reset))) add(box,'small',dateTime.format(new Date(q.reset))+' 갱신')
     }
-    const details = add(card,'details','')
-    details.dataset.id = p.id
-    details.open = open.has(p.id)
-    add(details,'summary','모델 ' + models.length + '개')
-    if (!models.length) add(details,'p','표시할 모델이 없습니다.','model')
-    for (const m of models) {
-      const row = add(details,'div','','model')
-      add(row,'span',['무료','저가','기본'][m.tier] || '기타',m.tier===0?'tag ok':'tag')
-      const body = add(row,'div','')
-      add(body,'code',m.id)
-      add(body,'small',m.endpoints?.join(' · ') || 'chat/completions')
+    const view=add(card,'a','모델 '+models.length+'개 보기 →')
+    view.href='#models'
+    view.onclick=()=>{
+      select.value=p.id
+      el('modelSearch').value=el('tierFilter').value=el('apiFilter').value=''
+      renderModels()
     }
+  }
+  select.value=names.has(selected)?selected:''
+  renderModels()
+  if(!ready){ready=true;navigate()}
+}
+el('signModels').onclick=()=>{
+  for(const id of ['providerFilter','tierFilter','apiFilter','modelSearch']) el(id).value=''
+  renderModels()
+}
+function renderModels(){
+  const text=el('modelSearch').value.trim().toLowerCase()
+  const provider=el('providerFilter').value, tier=el('tierFilter').value, api=el('apiFilter').value
+  const rows=el('modelRows')
+  rows.replaceChildren()
+  for(const model of modelList){
+    const id=model.provider+'/'+model.id, paths=model.endpoints||['chat/completions']
+    if((provider && provider!==model.provider) || (tier && tier!==String(model.tier)) ||
+       (api && !paths.includes(api)) || !id.toLowerCase().includes(text)) continue
+    const row=rows.insertRow()
+    add(row.insertCell(),'code',id)
+    add(row,'td',names.get(model.provider))
+    add(row.insertCell(),'span',['무료','저가','기본'][model.tier],model.tier===0?'tag ok':'tag')
+    add(row,'td',paths.join(' · '))
+    const copy=add(row.insertCell(),'button','ID 복사')
+    copy.onclick=async()=>{
+      try{
+        await navigator.clipboard.writeText(id)
+        copy.textContent='복사됨'
+        setTimeout(()=>copy.textContent='ID 복사',1500)
+      }catch{
+        getSelection().selectAllChildren(row.querySelector('code'))
+        copy.textContent='직접 복사'
+      }
+    }
+  }
+  el('noModels').hidden=rows.rows.length>0
+  el('noModels').textContent=modelList.length?'조건에 맞는 모델이 없습니다.':'활성 모델이 없습니다. 공급자 키를 설정하고 다시 시작하세요.'
+  el('modelCount').textContent=rows.rows.length+'개 표시 · 전체 '+modelList.length+'개'
+}
+for(const id of ['modelSearch','providerFilter','tierFilter','apiFilter']) el(id).oninput=renderModels
+el('reload').onclick=async()=>{el('reload').disabled=true;await refresh();el('reload').disabled=false}
+function filterLogs(){
+  const text=el('logSearch').value.trim().toLowerCase(), state=el('logFilter').value
+  let visible=0
+  for(const row of el('logs').rows){
+    const ok=row.cells[3].classList.contains('ok')
+    row.hidden=!row.textContent.toLowerCase().includes(text) || !!state && ok!==(state==='success')
+    if(!row.hidden) visible++
+  }
+  el('empty').hidden=visible>0
+  el('empty').textContent=recent.length?'조건에 맞는 기록이 없습니다.':'첫 요청부터 모델별 응답이 표시됩니다.'
+  el('logCount').textContent=visible+'건 표시'
+}
+el('logSearch').oninput=el('logFilter').onchange=filterLogs
+function renderSummary(){
+  const summary=el('summary')
+  summary.replaceChildren()
+  const success=recent.filter(e=>e.status>=200 && e.status<300)
+  const usage=recent.filter(e=>e.usage)
+  const tokens=usage.reduce((n,e)=>n+e.usage.input+e.usage.output,0)
+  for(const [label,value] of [
+    ['라우팅 시도',recent.length+'회'],
+    ['성공률',recent.length?Number((success.length*100/recent.length).toFixed(1))+'%':'—'],
+    ['입력 + 출력 토큰',usage.length?number.format(tokens):'—'],
+    ['평균 응답 시간',success.length?number.format(Math.round(success.reduce((n,e)=>n+e.ms,0)/success.length))+' ms':'—']
+  ]){
+    const box=add(summary,'div','','summary')
+    add(box,'small',label)
+    add(box,'strong',value)
   }
 }
 function appendEvent(event) {
@@ -443,7 +651,6 @@ function appendEvent(event) {
   add(row,'td',event.ms + ' ms','number')
   add(row,'td',Date.parse(event.until)>Date.parse(event.time)?clock.format(new Date(event.until)):'—','number')
   if (logs.rows.length>100) logs.deleteRow(-1)
-  el('empty').hidden = true
 }
 const number = new Intl.NumberFormat('ko-KR')
 let recent = []
@@ -470,6 +677,7 @@ function summarize(events) {
   return [...groups.values()].sort((a,b)=>b.count-a.count)
 }
 function renderStats() {
+  renderSummary()
   const stats = el('stats')
   stats.replaceChildren()
   el('statsEmpty').hidden = recent.length>0
@@ -494,6 +702,7 @@ async function refresh() {
     if (!res.ok) throw Error()
     const state = await res.json()
     if (pending !== queue) return
+    el('failure').textContent=''
     renderProviders(state)
     el('logs').replaceChildren()
     el('empty').hidden = false
@@ -504,10 +713,11 @@ async function refresh() {
     }
     recent = history.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)).slice(-100)
     recent.forEach(appendEvent)
+    filterLogs()
     renderStats()
     return true
   } catch {
-    el('count').textContent = '상태 조회 실패 · 새로고침하세요'
+    el('failure').textContent = '서버 상태를 불러오지 못했습니다. 연결을 확인하세요.'
     el('empty').textContent = '서버 연결을 확인하세요.'
   } finally {
     if (pending === queue) pending = null
@@ -521,7 +731,7 @@ el('replay').onclick = async () => {
     if (!res.ok) throw Error()
     const selected = res.headers.get('X-Quecto-Model')?.split('/')[0]
     await refresh()
-    el('result').textContent = (names.get(selected) || '대체 모델') + ' 성공 · 아래에서 전환 기록을 확인하세요.'
+    el('result').textContent = (names.get(selected) || '대체 모델') + ' 성공 · 로그에서 전환 기록을 확인하세요.'
   } catch {
     el('result').textContent = '시험에 실패했습니다. 서버 연결을 확인하세요.'
   } finally {
@@ -548,6 +758,7 @@ stream.onmessage = e => {
   recent.push(event)
   if (recent.length>100) recent.shift()
   appendEvent(event)
+  filterLogs()
   renderStats()
 }
 setInterval(refresh,60000)
