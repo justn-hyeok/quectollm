@@ -14,16 +14,18 @@ h1{font-size:22px;letter-spacing:-.85px;line-height:1.3}
 h2,legend{font-size:15px;font-weight:600;letter-spacing:0}
 h3{font-size:15px}
 a{color:inherit;text-decoration:none}
-button,input,select{font:inherit;color:inherit;border-radius:8px;border:1px solid #353c3d;background:var(--wash);font-size:13px;min-height:32px;max-width:100%}
+button,input:not([type=checkbox]),select{font:inherit;font-size:13px;line-height:20px;color:var(--ink);background-color:var(--wash);border:1px solid #393d41;border-radius:8px;padding:6px 12px;min-height:36px;max-width:100%}
 button,select{cursor:pointer}
-button{font-weight:500;padding:6px 12px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button{font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:hover{background:var(--hover)}
+input:not([type=checkbox]):enabled:hover,select:enabled:hover{border-color:#5b6268}
+select{appearance:none;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23c1c6c7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:16px}
+@media(forced-colors:active){select{appearance:auto;background-image:none;padding-right:8px}}
 .primary,#createKey,#saveNetwork,#copySecret{background:var(--ink);color:var(--paper);border-color:transparent;font-weight:600}
 .primary:hover,#createKey:hover,#saveNetwork:hover,#copySecret:hover{background:#d4d9da}
-button:disabled{opacity:.55;cursor:wait}
-input,select{padding:6px 12px}
-input[type=checkbox]{min-height:0;accent-color:var(--accent)}
-input[type=search]{width:min(285px,100%);padding-left:32px;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23949e9e' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E") no-repeat 8px center}
+button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
+input[type=checkbox]{margin:0 6px 0 0;vertical-align:middle;accent-color:var(--accent)}
+input[type=search]{width:min(288px,100%);padding-left:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23949e9e' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:10px center;appearance:none}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 small,p,.muted,th{color:var(--muted);font-size:13px}
 body,code,.number,td{font-variant-numeric:tabular-nums}
@@ -60,7 +62,9 @@ article{background:var(--surface);min-width:0}
 .panel{margin:16px 0 12px;max-height:65vh}
 .sheet .panel{border:0;border-top:1px solid var(--line);margin:0;border-radius:0}
 .sheet{margin:16px 0}
-.toolbar{gap:8px;margin:16px 0}
+.toolbar{margin:16px 0}
+.toolbar input[type=search]{flex:1 1 196px;min-width:0;max-width:320px}
+.toolbar select{flex:none}
 .sheet>.toolbar,.panel>.toolbar{margin:0;padding:12px}
 .toolbar button:last-child{margin-left:auto}
 table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
@@ -167,7 +171,10 @@ nav svg{display:none}
 .summary strong{font-size:20px}
 .pulse small,.summary small{font-size:11px}
 #tape{height:24px;gap:1px}
-#address{font-size:11px}#connect{gap:6px}.toolbar input[type=search]{width:100%}
+#address{font-size:11px}#connect{gap:6px}.toolbar input[type=search]{flex-basis:100%;max-width:100%}
+#models .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto}
+#models .toolbar input{grid-column:1/-1;width:100%}
+#models .toolbar button{margin:0}
 th,td{padding:8px 12px}
 }
 tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-space:normal;min-width:100px}
@@ -182,6 +189,10 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 #heading:focus{outline:none}
 #sign{font-weight:600;color:var(--muted)}
 #demo a{text-decoration:underline}
+@media(max-width:400px){
+#models .toolbar{grid-template-columns:minmax(0,1fr)}
+#models .toolbar select{width:100%}
+}
 @media(max-width:460px){#demo span{flex-basis:100%}.pair{grid-template-columns:1fr}.toolbar button:last-child{margin-left:0}#connect{width:100%;justify-content:space-between}#address{max-width:65%}}
 </style>
 </head>
