@@ -99,7 +99,7 @@ func TestServer(t *testing.T) {
 	m := Target{Provider: "command", Model: "small", Base: upstream.URL, Key: "redaction-marker"}
 	var current catalogStore
 	current.Store(&catalog{providers: []provider{{Models: []Target{m}}}, targets: []Target{m}})
-	s := httptest.NewServer(current.routes(""))
+	s := httptest.NewServer(current.routes("", remoteOptions{}))
 	defer s.Close()
 	c := http.Client{Timeout: 3 * time.Second}
 	stream, err := c.Get(s.URL + "/events")
@@ -140,12 +140,12 @@ func TestServer(t *testing.T) {
 		}
 	}
 	for _, code := range []int{401, 200} {
-		r := httptest.NewRequest("GET", "/status", nil)
+		r := httptest.NewRequest("GET", "http://localhost/status", nil)
 		if code == 200 {
 			r.SetBasicAuth("local", "dummy")
 		}
 		w := httptest.NewRecorder()
-		current.routes("dummy").ServeHTTP(w, r)
+		current.routes("dummy", remoteOptions{}).ServeHTTP(w, r)
 		if w.Code != code {
 			t.Fatal(w.Code)
 		}

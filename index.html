@@ -79,6 +79,25 @@ td{border-top:1px solid var(--line)}
 tbody#logs td:nth-child(3){white-space:normal;min-width:140px}
 #empty{text-align:center;padding:35px 16px}
 @media(max-width:760px){#connect{grid-template-columns:1fr;gap:14px}th,td{padding:10px}h1{font-size:19px}header{padding:18px 0}.mode{font-size:13px}}
+#admin{margin-top:14px}
+#admin>summary{border:none;font-size:15px}
+.adminGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr));gap:22px;padding:0 18px 18px}
+.adminGrid>div{min-width:0}
+#admin .entry fieldset{display:flex;margin:8px 0 0}
+#admin fieldset{margin:0 0 10px;padding:0;border:none;min-width:0;display:grid;gap:10px;font-size:13px}
+#admin legend{font-size:16px;font-weight:650;padding:0 0 10px}
+#admin input:not([type=checkbox]),#admin select{display:block;background:white;border:1px solid #b5c6c2;border-radius:7px;font:inherit;font-size:15px;color:var(--ink);width:100%;padding:8px;margin-top:4px}
+#admin input[type=checkbox]{accent-color:var(--accent)}
+#admin .row{flex-wrap:wrap;gap:8px}
+#admin .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#admin button:hover,dialog button:hover{background:#a6f0ce}
+#admin .entry{border-top:1px solid var(--line);padding:10px 0}
+#admin .entry small{display:block}
+#admin code,dialog code{display:block;background:var(--wash);border-radius:6px;padding:8px;margin:5px 0;user-select:all;word-break:break-all}
+#admin .remove{background:#fff0ea;color:var(--warm)}
+dialog{width:min(450px,90%);padding:24px;border:0;border-radius:16px;color:var(--ink)}
+dialog::backdrop{background:#092c30aa}
+dialog code{margin:16px 0}
 </style>
 </head>
 <body>
@@ -105,6 +124,65 @@ tbody#logs td:nth-child(3){white-space:normal;min-width:140px}
 <div class="mode" id="quality"><code>quality</code>일반 모델 우선, 실패하면 저가 모델 사용</div>
 </div>
 </section>
+<details id="admin" class="panel" hidden>
+<summary>가상 키 및 외부 연결</summary>
+<div class="adminGrid">
+<div>
+<fieldset id="keysForm" disabled>
+<legend>가상 키 발급</legend>
+<label>사용처<input id="keyName" required pattern=".*\S.*" placeholder="예시 · 작업용 노트북" autocomplete="off"></label>
+<div class="pair">
+<label>분당 요청 수<input id="rpm" type="number" min="1" required value="60"></label>
+<label>총 요청 수 · 0은 무제한<input id="limit" type="number" min="0" required value="0"></label>
+</div>
+<div role="group" aria-label="허용할 공급자">
+공급자 · 선택하지 않으면 전체
+<div class="row">
+<label><input type="checkbox" value="command">Command Code</label>
+<label><input type="checkbox" value="go">OpenCode</label>
+<label><input type="checkbox" value="synthetic">Synthetic</label>
+<label><input type="checkbox" value="openrouter">OpenRouter</label>
+</div>
+</div>
+<label>허용 모델 · 비워 두면 전체<input id="allowedModels" placeholder="go/glm-5.4, synthetic/syn:small:text"></label>
+<p>공급자/모델 ID를 쉼표로 구분하세요. 실패한 요청도 한도에 포함됩니다. 외부 기기에는 가상 키만 전달하세요.</p>
+<button type="button" id="createKey">가상 키 발급</button>
+</fieldset>
+<p id="keyStatus" role="status"></p>
+<div id="keys"></div>
+</div>
+<div>
+<fieldset id="networkForm" disabled>
+<legend>외부 API 연결</legend>
+<p id="currentMode" class="ok"></p>
+<div id="external"></div>
+<label>연결 방식<select id="mode">
+<option value="local">이 기기에서만</option>
+<option value="tunnel">HTTPS 터널</option>
+<option value="lan">로컬 네트워크 · TLS 필수</option>
+</select></label>
+<div id="tunnel" hidden>
+<p>설정을 적용해도 터널은 자동으로 실행되지 않습니다. 적용 후 아래 방법 중 하나로 외부 API 포트만 연결하세요. 관리자 대시보드 포트는 절대 공유하지 마세요.</p>
+<small>Tailscale · 내 네트워크 전용</small><code id="tailscale"></code>
+<small>Cloudflare · 스트리밍은 이름 있는 터널 사용</small><code id="cloudflared"></code>
+<p id="tools"></p><p id="suggestion"></p>
+</div>
+<p id="lan" hidden>시작할 때 -lan-ip, -tls-cert, -tls-key로 LAN 주소와 TLS 인증서, 개인 키를 설정하세요. 신뢰하는 네트워크에서만 사용하세요.</p>
+<label id="urlLabel" hidden>외부 HTTPS Base URL · 선택<input type="url" id="remoteUrl" placeholder="https://example.com" autocomplete="off">
+<small>호스트까지만 입력하세요. 터널 주소가 발급되면 입력하고 다시 적용하세요.</small></label>
+<button type="button" id="saveNetwork">연결 설정 적용</button>
+</fieldset>
+<p id="netStatus" role="status"></p>
+</div>
+</div>
+</details>
+<dialog id="issued" aria-labelledby="issuedTitle">
+<h2 id="issuedTitle">가상 키를 저장하세요</h2>
+<p>닫으면 다시 볼 수 없습니다. 안전한 곳에 복사하세요.</p>
+<code id="secret"></code>
+<div class="row"><button id="copySecret">키 복사</button><button id="closeSecret">닫기</button></div>
+<p id="copyResult" role="status"></p>
+</dialog>
 <section>
 <div class="row"><h2>공급자별 잔여량</h2><small id="count" role="status">상태 조회 중</small></div>
 <div id="providers"></div>
@@ -152,12 +230,160 @@ function add(parent, tag, text, cls='') {
   parent.append(item)
   return item
 }
+const localAdmin = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
+async function admin(path, method='GET', body) {
+  if (!localAdmin || el('admin').hidden) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
+  const res = await fetch('/admin/'+path, {
+    method,cache:'no-store',redirect:'error',
+    headers:{'X-Quecto-Admin':'1','Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  })
+  if (path==='keys' && method==='POST' && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
+  if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '키 요청 실패 · HTTP '+res.status)
+  if (method==='GET' || method==='POST') return res.json()
+}
+async function runAdmin(status, button, action) {
+  button.disabled = true
+  status.textContent = '처리 중…'
+  try {
+    status.textContent = await action()
+  } catch (error) {
+    status.textContent = error instanceof SyntaxError ? '서버 응답을 확인하세요.' : error.message || '서버 연결을 확인하세요.'
+  } finally {
+    button.disabled = false
+  }
+}
+const counters = new Map()
+function updateCounter(k) {
+  const counter = counters.get(k.id)
+  if (counter) counter.textContent = '요청 '+k.requests+' / '+(k.limit || '무제한')+' · 분당 '+(k.rpm?k.rpm+'회':'무제한')
+}
+setInterval(async ()=>{
+  if (!el('admin').open || el('admin').hidden || document.hidden || !counters.size) return
+  try {
+    const keys = await admin('keys') || []
+    for (const k of keys) updateCounter(k)
+  } catch {
+    el('keyStatus').textContent = '요청 수 갱신 실패'
+  }
+},15000)
+async function loadKeys() {
+  const keys = await admin('keys') || []
+  counters.clear()
+  el('keys').replaceChildren()
+  for (const k of keys) {
+    const row = add(el('keys'),'div','','entry')
+    const head = add(row,'div','','row')
+    add(head,'strong',k.name)
+    add(head,'span',k.paused?'일시정지':'활성',k.paused?'tag warn':'tag ok')
+    counters.set(k.id,add(row,'small',''))
+    updateCounter(k)
+    add(row,'small',(k.providers?.join(', ') || '전체 공급자')+' · '+(k.models?.join(', ') || '전체 모델'))
+    const buttons = add(row,'fieldset','','row')
+    buttons.setAttribute('aria-label',k.name+' 관리')
+    const path = 'keys/'+encodeURIComponent(k.id)
+    for (const remove of [false,true]) {
+      const button = add(buttons,'button',remove?'삭제':k.paused?'재개':'일시정지',remove?'remove':'')
+      button.onclick = () => {
+        if (remove && !confirm(k.name+' 키를 삭제할까요? 이 키를 쓰는 기기에서 더 이상 연결할 수 없습니다.')) return
+        runAdmin(el('keyStatus'),buttons,async ()=>{
+          await admin(path,remove?'DELETE':'PATCH',remove?undefined:{paused:!k.paused})
+          return loadKeys()
+        })
+      }
+    }
+  }
+  el('keysForm').disabled = false
+  return '발급한 키 '+keys.length+'개'
+}
+el('createKey').onclick = () => {
+  const fields = el('keysForm')
+  for (const input of fields.querySelectorAll('input')) if (!input.reportValidity()) return
+  const models = el('allowedModels').value.split(',').map(m=>m.trim()).filter(Boolean)
+  if ((!models.length && el('allowedModels').value.trim()) || models.some(m=>!/^(command|go|synthetic|openrouter)\/[^\s]+$/.test(m))) {
+    el('keyStatus').textContent='공급자/모델 ID를 입력하세요.'
+    return
+  }
+  const providers=[...fields.querySelectorAll('input:checked')].map(i=>i.value)
+  if (providers.length && models.some(m=>!providers.includes(m.split('/')[0]))) {
+    el('keyStatus').textContent='선택한 공급자의 모델만 입력하세요.'
+    return
+  }
+  runAdmin(el('keyStatus'),fields,async ()=>{
+    const data = await admin('keys','POST',{
+      name:el('keyName').value.trim(),rpm:el('rpm').valueAsNumber,limit:el('limit').valueAsNumber,
+      providers,models
+    })
+    el('secret').textContent = data.secret
+    el('issued').showModal()
+    el('keyName').value = ''
+    return loadKeys()
+  })
+}
+function clearSecret() {
+  el('secret').textContent = ''
+  el('copyResult').textContent = ''
+}
+el('issued').onclose = clearSecret
+el('closeSecret').onclick = ()=>el('issued').close()
+window.addEventListener('pagehide',()=>{ el('issued').close(); clearSecret() })
+el('copySecret').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(el('secret').textContent)
+    el('copyResult').textContent = '복사했습니다.'
+  } catch {
+    el('copyResult').textContent = '키를 직접 선택해 복사하세요.'
+  }
+}
+function showMode() {
+  const mode = el('mode').value
+  el('tunnel').hidden = mode!=='tunnel'
+  el('lan').hidden = mode!=='lan'
+  el('urlLabel').hidden = mode==='local'
+}
+el('mode').onchange = showMode
+function displayNetwork(net) {
+  el('mode').value = net.mode
+  el('currentMode').textContent = '현재 설정 · '+el('mode').selectedOptions[0].textContent
+  el('remoteUrl').value = (net.url || '').replace(/\/v1\/?$/, '')
+  el('external').replaceChildren()
+  if (net.url) add(el('external'),'code',net.url)
+  if (net.mode==='tunnel') add(el('external'),'code','터널 원본 주소 · '+net.origin)
+  if (net.addresses?.length) add(el('external'),'small','LAN IP 후보 · '+net.addresses.join(', '))
+  el('tailscale').textContent = net.mode==='tunnel' ? net.tailscale_cli+' serve --bg '+net.origin : '터널 모드 적용 후 확인하세요.'
+  el('cloudflared').textContent = net.mode==='tunnel' ? 'Cloudflare Tunnel의 서비스 주소를 '+net.origin+' 로 설정하세요. 임시 터널은 SSE를 지원하지 않습니다.' : '터널 모드 적용 후 확인하세요.'
+  el('tools').textContent = 'Tailscale '+(net.tailscale?'설치됨':'미감지')+' · cloudflared '+(net.cloudflared?'설치됨':'미감지')
+  el('suggestion').textContent = net.tailscale && net.mode==='tunnel' ? '접속 주소 확인 · '+net.tailscale_cli+' serve status' : ''
+  el('networkForm').disabled = false
+  showMode()
+}
+el('saveNetwork').onclick = () => {
+  const mode = el('mode').value
+  const url = mode==='local'?'':el('remoteUrl').value.trim()
+  if (url && !/^https:\/\/[^\s/?#@]+\/?$/i.test(url)) {
+    el('netStatus').textContent = 'https://로 시작하는 호스트만 입력하세요.'
+    return
+  }
+  runAdmin(el('netStatus'),el('networkForm'),async ()=>{
+    displayNetwork(await admin('network','POST',{mode,url:url.replace(/\/$/,'')}))
+    return '연결 설정을 적용했습니다.'
+  })
+}
+el('admin').ontoggle = () => {
+  if (!el('admin').open || el('admin').hidden) return
+  runAdmin(el('keyStatus'),el('keysForm'),loadKeys)
+  runAdmin(el('netStatus'),el('networkForm'),async ()=>{
+    displayNetwork(await admin('network'))
+    return ''
+  })
+}
 const clock = new Intl.DateTimeFormat('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'})
 const names = new Map()
 const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 function renderProviders({providers=[], quotas, demo, free_only}) {
   el('demo').hidden = !demo
   el('connect').hidden = !!demo
+  el('admin').hidden = !localAdmin || demo!==false
   el('policy').textContent = free_only ? '무료 모델만 허용 중' : ''
   el('quality').hidden = !!free_only
   el('auto').hidden = !!free_only

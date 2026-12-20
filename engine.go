@@ -95,7 +95,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 			fail(400, "Expected JSON object with model")
 			return
 		}
-		all := targets()
+		all := scopedTargets(r, targets())
 		list := routeCandidates(all, model, path)
 		session := ""
 		status := 503

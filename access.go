@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+type keyScope struct{}
+
+func scopedTargets(r *http.Request, targets []Target) []Target {
+	key, ok := r.Context().Value(keyScope{}).(virtualKey)
+	if !ok || len(key.Providers)+len(key.Models) == 0 {
+		return targets
+	}
+	allowed := make([]Target, 0, len(targets))
+	for _, t := range targets {
+		if len(key.Providers) > 0 && !slices.Contains(key.Providers, t.Provider) {
+			continue
+		}
+		if len(key.Models) > 0 && !slices.Contains(key.Models, t.Provider+"/"+t.Model) {
+			continue
+		}
+		allowed = append(allowed, t)
+	}
+	return allowed
+}
+
+func apiKey(r *http.Request) string {
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return token
+	}
+	return r.Header.Get("X-Api-Key")
+}
+
+func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
+	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/models", "POST /v1/chat/completions", "POST /v1/messages", "POST /v1/responses":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		key, status := keys.authorize(apiKey(r), r.Method == "POST")
+		if status != http.StatusOK {
+			if status == 401 {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+			}
+			w.WriteHeader(status)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": http.StatusText(status)}})
+			return
+		}
+		api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyScope{}, key)))
+	}))
+}
+
+func localAccess(secret string, local, virtual http.Handler) http.Handler {
+	protected := http.NewCrossOriginProtection().Handler(local)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Type", "application/json")
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = strings.Trim(r.Host, "[]")
+		}
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+			http.Error(w, "local only", 403)
+			return
+		}
+		for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "CF-Connecting-IP"} {
+			if r.Header.Get(name) != "" {
+				http.Error(w, "use the API-only listener", 403)
+				return
+			}
+		}
+		if virtual != nil && strings.HasPrefix(apiKey(r), virtualPrefix) {
+			virtual.ServeHTTP(w, r)
+			return
+		}
+		if !validOwner(secret, r) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="QuectoLLM"`)
+			http.Error(w, "authentication required", 401)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})
+}
+
+func validOwner(secret string, r *http.Request) bool {
+	if secret == "" {
+		return true
+	}
+	_, pass, ok := r.BasicAuth()
+	if !ok {
+		pass = apiKey(r)
+	}
+	return subtle.ConstantTimeCompare([]byte(secret), []byte(pass)) == 1
+}

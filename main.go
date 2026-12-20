@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
 	"flag"
@@ -10,8 +9,10 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
+	"path/filepath"
+
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -77,7 +78,14 @@ func (j *journal) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (current *catalogStore) routes(secret string) http.Handler {
+type remoteOptions struct {
+	headless         bool
+	keys             *keyStore
+	port             int
+	lanIP, cert, key string
+}
+
+func (current *catalogStore) routes(secret string, opts remoteOptions) http.Handler {
 	j := &journal{listeners: make(map[chan event]bool), history: []event{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -92,13 +100,14 @@ func (current *catalogStore) routes(secret string) http.Handler {
 		c := current.Load()
 		json.NewEncoder(w).Encode(map[string]any{"providers": c.providers, "events": events, "quotas": c.quotas, "free_only": c.freeOnly, "demo": c.demo})
 	})
-	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
+	api := http.NewServeMux()
+	api.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
 		c := current.Load()
 		ids := []string{"auto", "free", "quality"}
 		if c.freeOnly {
 			ids = []string{"free"}
 		}
-		for _, t := range c.targets {
+		for _, t := range scopedTargets(r, c.targets) {
 			ids = append(ids, t.Provider+"/"+t.Model)
 		}
 		var data []map[string]string
@@ -112,38 +121,37 @@ func (current *catalogStore) routes(secret string) http.Handler {
 			replay(w, r, j, current.Load().targets)
 		})
 	} else {
-		mux.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j.record))
+		api.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j.record))
 	}
-	protected := http.NewCrossOriginProtection().Handler(mux)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = r.Host
-		}
-		if secret == "" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
-			http.Error(w, "local only", 403)
-			return
-		}
-		if secret != "" {
-			_, pass, ok := r.BasicAuth()
-			if !ok {
-				pass, ok = strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-				if !ok {
-					pass = r.Header.Get("X-Api-Key")
-				}
-			}
-			if subtle.ConstantTimeCompare([]byte(secret), []byte(pass)) != 1 {
-				w.Header().Set("WWW-Authenticate", `Basic realm="QuectoLLM"`)
+	if opts.headless {
+		return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if secret == "" || !validOwner(secret, r) {
 				http.Error(w, "authentication required", 401)
 				return
 			}
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Type", "application/json")
-		protected.ServeHTTP(w, r)
-	})
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			api.ServeHTTP(w, r)
+		}))
+	}
+	mux.Handle("/v1/", api)
+	var remote http.Handler
+	if opts.keys != nil && !current.Load().demo {
+		remote = remoteAPI(opts.keys, api)
+		n := newNetwork(remote, opts.port, opts.lanIP, opts.cert, opts.key)
+		admin := http.NewServeMux()
+		opts.keys.register(admin)
+		n.register(admin)
+		mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Quecto-Admin") != "1" {
+				http.Error(w, "local dashboard required", 403)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			admin.ServeHTTP(w, r)
+		})
+	}
+	return localAccess(secret, mux, remote)
 }
 
 func main() {
@@ -151,6 +159,11 @@ func main() {
 	tray := flag.Bool("tray", false, "macOS menu bar")
 	demo := flag.Bool("demo", false, "offline dashboard and fallback simulation")
 	freeOnly := flag.Bool("free-only", false, "allow only models classified as free")
+	var opts remoteOptions
+	flag.IntVar(&opts.port, "api-port", 8788, "dedicated API port, disabled until selected in dashboard")
+	flag.StringVar(&opts.lanIP, "lan-ip", "", "private interface IP for LAN mode")
+	flag.StringVar(&opts.cert, "tls-cert", "", "LAN server certificate file")
+	flag.StringVar(&opts.key, "tls-key", "", "LAN server private key file")
 	flag.Parse()
 	if *demo && *freeOnly {
 		log.Fatal("choose -demo or -free-only")
@@ -163,8 +176,34 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if !ln.Addr().(*net.TCPAddr).IP.IsLoopback() && secret == "" {
-		log.Fatal("QUECTO_TOKEN required for non-loopback")
+	loopback := ln.Addr().(*net.TCPAddr).IP.IsLoopback()
+	if !loopback && (secret == "" || *demo) {
+		log.Fatal("non-loopback is API-only and requires QUECTO_TOKEN")
+	}
+	if opts.port < 1 || opts.port > 65535 {
+		log.Fatal("invalid API port")
+	}
+	if loopback && !*demo {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		dir = filepath.Join(dir, "QuectoLLM")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			log.Fatal(err)
+		}
+		lock, err := os.OpenFile(filepath.Join(dir, "keys.lock"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer lock.Close()
+		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			log.Fatal("key store in use or unavailable")
+		}
+		opts.keys, err = openKeys(filepath.Join(dir, "keys.json"))
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	var current catalogStore
 	if *demo {
@@ -177,10 +216,12 @@ func main() {
 			}
 		}()
 	}
-	srv := &http.Server{Handler: current.routes(secret), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
+	opts.headless = !loopback
+	handler := current.routes(secret, opts)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
 	url := "http://" + ln.Addr().String()
 	log.Print(url)
-	if *tray {
+	if *tray && loopback {
 		go func() { log.Fatal(srv.Serve(ln)) }()
 		menu(url)
 		return

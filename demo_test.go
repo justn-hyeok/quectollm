@@ -11,7 +11,7 @@ import (
 func TestOfflineReplay(t *testing.T) {
 	var current catalogStore
 	current.Store(demoCatalog())
-	h := current.routes("")
+	h := current.routes("", remoteOptions{})
 	for range 2 {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1/demo", nil))
@@ -82,13 +82,13 @@ func TestFreeOnlyRoutes(t *testing.T) {
 	current.Store(c)
 	for _, path := range []string{"/v1/chat/completions", "/v1/messages", "/v1/responses"} {
 		w := httptest.NewRecorder()
-		current.routes("").ServeHTTP(w, httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(`{"model":"go/paid"}`)))
+		current.routes("", remoteOptions{}).ServeHTTP(w, httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(`{"model":"go/paid"}`)))
 		if w.Code != 404 {
 			t.Fatal(path, w.Code)
 		}
 	}
 	w := httptest.NewRecorder()
-	current.routes("").ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/v1/models", nil))
+	current.routes("", remoteOptions{}).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/v1/models", nil))
 	if strings.Contains(w.Body.String(), "paid") || strings.Contains(w.Body.String(), "quality") {
 		t.Fatal(w.Body.String())
 	}
