@@ -51,7 +51,6 @@ var current atomic.Pointer[catalog]
 const commandBase = "https://api.commandcode.ai/provider/v1"
 const openRouterBase = "https://openrouter.ai/api/v1"
 const syntheticBase = "https://api.synthetic.new/openai/v1"
-const chutesBase = "https://llm.chutes.ai/v1"
 const goBase = "https://opencode.ai/inference/go"
 const chat = "chat/completions"
 
@@ -85,21 +84,14 @@ func fetch(url string) ([]model, error) {
 	return result.Data, nil
 }
 
-func paidModels(providerID string) []string {
-	var ids []string
-	if providerID == "openrouter" || providerID == "chutes" {
-		for raw := range strings.SplitSeq(os.Getenv("QUECTO_"+strings.ToUpper(providerID)+"_MODELS"), ",") {
-			if id := strings.TrimSpace(raw); id != "" {
-				ids = append(ids, id)
-			}
-		}
-	}
-	return ids
-}
-
 func dynamic(p *provider, key string, rows []model, now time.Time) {
 	allowTraining := os.Getenv("QUECTO_ALLOW_TRAINING") == "1"
-	paid := paidModels(p.ID)
+	var paid []string
+	if p.ID == "openrouter" {
+		for id := range strings.SplitSeq(os.Getenv("QUECTO_OPENROUTER_MODELS"), ",") {
+			paid = append(paid, strings.TrimSpace(id))
+		}
+	}
 models:
 	for _, m := range rows {
 		id := strings.ToLower(m.ID)
@@ -107,23 +99,12 @@ models:
 			continue
 		}
 		t := Target{p.ID, m.ID, commandBase, key, 2, nil}
-		if p.ID == "synthetic" || p.ID == "chutes" {
-			if !slices.Contains(m.OutputModalities, "text") {
+		if p.ID == "synthetic" {
+			if !slices.Contains(m.OutputModalities, "text") || strings.HasPrefix(id, "infinite:") {
 				continue
 			}
-			if p.ID == "synthetic" {
-				if strings.HasPrefix(id, "infinite:") {
-					continue
-				}
-				t.Base = syntheticBase
-				t.Endpoints = []string{chat, "messages"}
-			} else {
-				if !slices.Contains(paid, m.ID) {
-					continue
-				}
-				t.Base = chutesBase
-				t.Endpoints = []string{chat}
-			}
+			t.Base = syntheticBase
+			t.Endpoints = []string{chat, "messages"}
 			p.Models = append(p.Models, t)
 			continue
 		}
@@ -196,7 +177,6 @@ func refresh() {
 		{"OPENCODE_GO_API_KEY", "go", "OpenCode Go", false, "OPENCODE_GO_API_KEY", []Target{}},
 		{"OPENROUTER_API_KEY", "openrouter", "OpenRouter", false, "OPENROUTER_API_KEY", []Target{}},
 		{"SYNTHETIC_API_KEY", "synthetic", "Synthetic Go", false, "SYNTHETIC_API_KEY · 초과 사용 시 추가 과금 가능", []Target{}},
-		{"CHUTES_API_KEY", "chutes", "Chutes AI Base", false, "CHUTES_API_KEY · Base 가입 여부 확인 불가 · 사용량별 과금 가능", []Target{}},
 	}}
 	for i := range c.providers {
 		p := &c.providers[i]
@@ -215,12 +195,6 @@ func refresh() {
 			url = openRouterBase
 		case "synthetic":
 			url = syntheticBase
-		case "chutes":
-			if len(paidModels(p.ID)) == 0 {
-				p.Note += " · QUECTO_CHUTES_MODELS 필요"
-				continue
-			}
-			url = chutesBase
 		}
 		rows, err := fetch(url)
 		note := "공식 모델 목록 · 1분 캐시"
@@ -236,7 +210,7 @@ func refresh() {
 		} else {
 			dynamic(p, key, rows, time.Now())
 		}
-		if p.ID == "synthetic" || p.ID == "chutes" {
+		if p.ID == "synthetic" {
 			p.Note += " · " + note
 		} else {
 			p.Note = note

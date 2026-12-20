@@ -30,13 +30,10 @@
 | [OpenCode Go](https://opencode.ai/docs/go/) | OPENCODE_GO_API_KEY | 공개 목록의 모델별 api에 등록된 chat/completions, messages, responses만 사용한다. 지원 경로가 없는 모델은 제외한다. Console의 Use balance가 켜져 있으면 초과 과금 가능 |
 | [OpenRouter](https://openrouter.ai/models) | OPENROUTER_API_KEY | Chat Completions와 스트리밍. 기본값은 무료 모델만 사용 |
 | [Synthetic Go](https://synthetic.new/pricing) | SYNTHETIC_API_KEY | Chat Completions, Anthropic Messages. 추가 사용량 과금 설정 확인 |
-| [Chutes AI](https://chutes.ai/pricing/) | CHUTES_API_KEY 및 QUECTO_CHUTES_MODELS | Chat Completions. Base 적용 여부는 계정에서 확인 |
 
-### Chutes AI와 Synthetic Go
+### Synthetic Go
 
-[Chutes 공개 모델 목록](https://llm.chutes.ai/v1/models)에서 사용할 텍스트 모델의 원본 ID만 골라 `QUECTO_CHUTES_MODELS`에 쉼표로 구분해 넣는다. 예를 들어 `QUECTO_CHUTES_MODELS=Qwen/Qwen3.8-27B-TEE`로 설정하고 재시작하면 `chutes/Qwen/Qwen3.8-27B-TEE`로 요청할 수 있다. 키만 있으면 비활성 상태를 유지한다. 공개 요금표는 선불 종량제를 안내한다. 라우터는 Base 구독 적용 여부를 판별하지 못하며 자동 전환 시에도 잔액이 차감될 수 있다.
-
-[Synthetic](https://dev.synthetic.new/docs/api/overview)은 키를 설정하면 공개 텍스트 모델을 불러온다. `infinite:` 별칭은 제외한다. 예를 들어 `synthetic/syn:small:text`로 요청한다. 구독 한도를 넘기기 전에 계정의 추가 사용 설정을 확인한다. 두 서비스 모두 `free`에서 제외한다.
+[Synthetic](https://dev.synthetic.new/docs/api/overview)은 키를 설정하면 공개 텍스트 모델을 불러온다. `infinite:` 별칭은 제외한다. 예를 들어 `synthetic/syn:small:text`로 요청한다. 구독 한도를 넘기기 전에 계정의 추가 사용 설정을 확인한다. Synthetic Go는 `free`에서 제외한다.
 
 ### OpenRouter
 
@@ -60,4 +57,4 @@
     go test -race ./...
     QUECTO_TEST_PUBLIC=1 go test -count=1 -run TestLiveCatalog -v
 
-컨테이너는 헤드리스 라우터만 제공한다. 마지막 검사는 키 없이 공개 모델 목록 다섯 개만 조회한다.
+컨테이너는 헤드리스 라우터만 제공한다. 마지막 검사는 키 없이 공개 모델 목록 네 개만 조회한다.

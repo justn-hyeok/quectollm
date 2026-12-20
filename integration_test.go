@@ -25,14 +25,13 @@ func TestCatalogPolicy(t *testing.T) {
 	if len(p.Models) != 0 {
 		t.Fatal("expired promotion")
 	}
-	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "SYNTHETIC_API_KEY", "QUECTO_CHUTES_MODELS"} {
+	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "SYNTHETIC_API_KEY"} {
 		t.Setenv(name, "")
 	}
-	t.Setenv("CHUTES_API_KEY", "dummy")
 	refresh()
 	c := current.Load()
-	if len(c.providers) != 5 || len(c.targets) != 0 {
-		t.Fatal("expected five providers and no implicit Chutes spending")
+	if len(c.providers) != 4 || len(c.targets) != 0 {
+		t.Fatal("expected four providers and no routes without keys")
 	}
 }
 
@@ -68,18 +67,11 @@ func TestLiveCatalog(t *testing.T) {
 	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
 	for id, url := range map[string]string{
 		"command": commandBase, "go": goBase + "/v1", "openrouter": openRouterBase,
-		"synthetic": syntheticBase, "chutes": chutesBase,
+		"synthetic": syntheticBase,
 	} {
 		rows, err := fetch(url)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if id == "chutes" {
-			var ids []string
-			for _, m := range rows {
-				ids = append(ids, m.ID)
-			}
-			t.Setenv("QUECTO_CHUTES_MODELS", strings.Join(ids, ","))
 		}
 		p := provider{ID: id}
 		dynamic(&p, "", rows, time.Now())
@@ -92,7 +84,7 @@ func TestLiveCatalog(t *testing.T) {
 			if counts[0] == 0 || counts[0] != len(p.Models) {
 				t.Fatal("expected only free OpenRouter models")
 			}
-		} else if id == "chutes" || id == "synthetic" {
+		} else if id == "synthetic" {
 			if counts[2] == 0 || counts[2] != len(p.Models) {
 				t.Fatal("expected non-free models")
 			}
@@ -182,18 +174,17 @@ func TestFallbackCodes(t *testing.T) {
 }
 
 func TestPassRouting(t *testing.T) {
-	t.Setenv("QUECTO_CHUTES_MODELS", " other, lab/model , image")
 	var list []Target
-	for _, id := range []string{"synthetic", "chutes"} {
+	for _, id := range []string{"synthetic", "command"} {
 		p := provider{ID: id}
-		rows := []model{{ID: "lab/model", OutputModalities: []string{"text"}}, {ID: "image", OutputModalities: []string{"image"}}, {ID: "infinite:small", OutputModalities: []string{"text"}}}
+		rows := []model{{ID: "lab/model", Supported: []string{"/chat/completions"}, OutputModalities: []string{"text"}}, {ID: "image", OutputModalities: []string{"image"}}, {ID: "infinite:small", OutputModalities: []string{"text"}}}
 		dynamic(&p, "dummy-"+id, rows, time.Now())
 		if len(p.Models) != 1 || p.Models[0].accepts("free", chat) || !p.Models[0].accepts(id+"/lab/model", chat) || p.Models[0].accepts("auto", "responses") {
 			t.Fatal(id)
 		}
 		list = append(list, p.Models[0])
 	}
-	if list[0].endpoint("messages") != "https://api.synthetic.new/anthropic/v1/messages" || !list[0].accepts("auto", "messages") || list[0].endpoint(chat) != "https://api.synthetic.new/openai/v1/chat/completions" || list[1].endpoint(chat) != "https://llm.chutes.ai/v1/chat/completions" || list[1].accepts("auto", "messages") {
+	if list[0].endpoint("messages") != "https://api.synthetic.new/anthropic/v1/messages" || !list[0].accepts("auto", "messages") || list[0].endpoint(chat) != "https://api.synthetic.new/openai/v1/chat/completions" || list[1].endpoint(chat) != commandBase+"/"+chat || list[1].accepts("auto", "messages") {
 		t.Fatal("wrong protocol")
 	}
 	for i := 0; i < 9; i++ {
@@ -210,7 +201,7 @@ func TestPassRouting(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer dummy-"+id {
 			t.Error("crossed credentials")
 		}
-		if id != "chutes" {
+		if id != "command" {
 			w.WriteHeader(429)
 			return
 		}
@@ -224,7 +215,7 @@ func TestPassRouting(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[]}`)))
 	up.Close()
-	if w.Code != 200 || strings.Join(calls, ",") != "/synthetic/chat/completions,/chutes/chat/completions" {
+	if w.Code != 200 || strings.Join(calls, ",") != "/synthetic/chat/completions,/command/chat/completions" {
 		t.Fatal(w.Code, calls)
 	}
 }
