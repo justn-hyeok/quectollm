@@ -6,10 +6,23 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 )
+
+type plan struct {
+	variable, base, model string
+	name, poolEnv, openAI string
+	endpoints             []string
+}
+
+var plans = map[string]plan{
+	"zai":    {"ZAI_CODING_KEY", "https://api.z.ai/api/anthropic", "glm-5.3-flash", "Z.AI Coding", "QUECTO_ZAI_CODING_MODELS", "https://api.z.ai/api/coding/paas/v4", []string{chat, "messages"}},
+	"coding": {"ALIBABA_CODING_KEY", "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic", "qwen3.7-plus", "Alibaba Coding", "QUECTO_ALIBABA_CODING_MODELS", "https://coding-intl.dashscope.aliyuncs.com/v1", []string{chat, "messages"}},
+	"token":  {"ALIBABA_TOKEN_PLAN_KEY", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic", "auto", "Alibaba Token", "QUECTO_ALIBABA_TOKEN_MODELS", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", []string{chat, "messages", "responses"}},
+}
 
 type Target struct {
 	Provider  string   `json:"-"`
@@ -22,6 +35,10 @@ type Target struct {
 
 func (t Target) endpoint(path string) string {
 	base := strings.TrimSuffix(t.Base, "/")
+	if id, ok := strings.CutPrefix(t.Provider, "plan-"); ok && path == "messages" {
+		spec := plans[id]
+		base = spec.base + "/v1"
+	}
 	if base == goBase+"/openai/v1" && path == "messages" {
 		base = goBase + "/anthropic/v1"
 	}
@@ -167,6 +184,30 @@ func refresh() {
 			}
 		}
 		p.Enabled = len(p.Models) > 0
+	}
+	for _, id := range []string{"zai", "coding", "token"} {
+		spec := plans[id]
+		selection := os.Getenv(spec.poolEnv)
+		if strings.TrimSpace(selection) == "" {
+			continue
+		}
+		p := provider{ID: "plan-" + id, Name: spec.name, Note: "비공식 구독 풀 · 이용 제한 가능", Models: []Target{}}
+		key := os.Getenv(spec.variable)
+		if key == "" {
+			p.Note = spec.variable + " 필요"
+		} else {
+			seen := []string{}
+			for _, raw := range strings.Split(selection, ",") {
+				name := strings.TrimSpace(raw)
+				if name == "" || strings.ContainsAny(name, " \t\r\n") || slices.Contains(seen, name) {
+					continue
+				}
+				seen = append(seen, name)
+				p.Models = append(p.Models, Target{p.ID, name, spec.openAI, key, 2, spec.endpoints})
+			}
+		}
+		p.Enabled = len(p.Models) > 0
+		c.providers = append(c.providers, p)
 	}
 	// Interleave providers so one large catalog cannot exhaust the fallback budget.
 	for n := 0; ; n++ {

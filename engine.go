@@ -137,6 +137,24 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 			}
 			return a.Tier - b.Tier
 		})
+		if (model == "auto" || model == "quality") && slices.ContainsFunc(list, func(t Target) bool { return strings.HasPrefix(t.Provider, "plan-") && t.accepts(model, path) }) {
+			// Give each provider one attempt before retrying another model on the same plan.
+			seen := map[string]bool{}
+			first := make([]Target, 0, len(list))
+			rest := make([]Target, 0, len(list))
+			for _, t := range list {
+				if !t.accepts(model, path) {
+					continue
+				}
+				if seen[t.Provider] {
+					rest = append(rest, t)
+					continue
+				}
+				seen[t.Provider] = true
+				first = append(first, t)
+			}
+			list = append(first, rest...)
+		}
 		session := ""
 		status := 503
 		blocked := map[string]bool{}

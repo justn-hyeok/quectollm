@@ -7,14 +7,6 @@ import (
 	"strings"
 )
 
-type plan struct{ variable, base, model string }
-
-var plans = map[string]plan{
-	"zai":    {"ZAI_CODING_KEY", "https://api.z.ai/api/anthropic", "glm-5.3-flash"},
-	"coding": {"ALIBABA_CODING_KEY", "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic", "qwen3.7-plus"},
-	"token":  {"ALIBABA_TOKEN_PLAN_KEY", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic", "auto"},
-}
-
 func direct(id string) error {
 	p, ok := plans[id]
 	if !ok && id != "chatgpt" {

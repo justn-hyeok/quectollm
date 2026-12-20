@@ -14,6 +14,9 @@ import (
 )
 
 func TestCatalogPolicy(t *testing.T) {
+	for _, p := range plans {
+		t.Setenv(p.poolEnv, "")
+	}
 	rows := []model{{ID: "stealth/crux-alpha:free", Supported: []string{"/chat/completions", "/unsupported"}}, {ID: "claude-test", Supported: []string{"/messages"}}}
 	p := provider{ID: "command"}
 	dynamic(&p, "", rows, cruxExpiry.Add(-time.Second))
@@ -150,5 +153,58 @@ func TestFallbackCodes(t *testing.T) {
 		if w.Code != 200 || w.Header().Get("X-Quecto-Model") != "b/two" {
 			t.Fatal(code, w.Code)
 		}
+	}
+}
+
+func TestSubscriptionPool(t *testing.T) {
+	for _, env := range []string{"COMMAND_CODE_API_KEY", "CMD_API_KEY", "OPENCODE_GO_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY"} {
+		t.Setenv(env, "")
+	}
+	for id, p := range plans {
+		t.Setenv(p.variable, "dummy-"+id)
+		t.Setenv(p.poolEnv, " "+p.model+","+p.model)
+	}
+	refresh()
+	list := current.Load().targets
+	if len(list) != 3 {
+		t.Fatal("expected three distinct subscriptions")
+	}
+	for _, target := range list {
+		id := strings.TrimPrefix(target.Provider, "plan-")
+		spec := plans[id]
+		if target.accepts("free", chat) || target.accepts("auto", "responses") != (id == "token") || target.endpoint(chat) != spec.openAI+"/"+chat || target.endpoint("messages") != spec.base+"/v1/messages" {
+			t.Fatal(id)
+		}
+	}
+	for i := 0; i < 9; i++ {
+		extra := list[0]
+		extra.Model = fmt.Sprintf("low-%d", i)
+		extra.Tier = 1
+		list = append(list, extra)
+	}
+	var calls []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		id := strings.TrimPrefix(r.URL.Path, "/")
+		id, _, _ = strings.Cut(id, "/")
+		if r.Header.Get("Authorization") != "Bearer dummy-"+id {
+			t.Error("crossed credentials")
+		}
+		if id != "token" {
+			w.WriteHeader(429)
+			return
+		}
+		fmt.Fprint(w, "{}")
+	}))
+	defer up.Close()
+	for i := range list {
+		list[i].Base = up.URL + "/" + strings.TrimPrefix(list[i].Provider, "plan-")
+	}
+	h := NewEngine(func() []Target { return list }, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[]}`)))
+	up.Close()
+	if w.Code != 200 || strings.Join(calls, ",") != "/zai/chat/completions,/coding/chat/completions,/token/chat/completions" {
+		t.Fatal(w.Code, calls)
 	}
 }
