@@ -50,47 +50,6 @@ func conversation(r *http.Request, p payload, salt []byte) string {
 	return hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
-func (t Target) accepts(model, path string) bool {
-	if t.Endpoints == nil {
-		if path != "chat/completions" {
-			return false
-		}
-	} else if !slices.Contains(t.Endpoints, path) {
-		return false
-	}
-	switch model {
-	case "auto":
-		return true
-	case "quality":
-		return t.Tier > 0
-	case "free":
-		return t.Tier == 0
-	default:
-		return model == t.Model || model == t.Provider+"/"+t.Model
-	}
-}
-
-func backoff(status int, retry string) time.Duration {
-	switch status {
-	case 400:
-		return 0 // Request-specific, keep the model available for other prompts.
-	case 401, 402, 403:
-		return 5 * time.Minute
-	case 429:
-		if seconds, err := strconv.ParseInt(retry, 10, 32); err == nil && seconds >= 0 {
-			return time.Duration(seconds) * time.Second
-		}
-		if date, err := http.ParseTime(retry); err == nil && time.Until(date) > 0 {
-			return time.Until(date)
-		}
-		return time.Minute
-	case 500, 502, 503, 504:
-		return 15 * time.Second
-	default:
-		return -1
-	}
-}
-
 type recorder func(Target, int, time.Duration, time.Time, *int64, *usage)
 
 func NewEngine(targets func() []Target, log recorder) http.Handler {
@@ -136,34 +95,8 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 			fail(400, "Expected JSON object with model")
 			return
 		}
-		list := slices.Clone(targets())
-		slices.SortStableFunc(list, func(a, b Target) int {
-			if model == "quality" {
-				return b.Tier - a.Tier
-			}
-			return a.Tier - b.Tier
-		})
-		if model == "auto" || model == "quality" {
-			// Give each provider a turn within a tier before trying its other models.
-			for start := 0; start < len(list); {
-				end := start + 1
-				for end < len(list) && list[end].Tier == list[start].Tier {
-					end++
-				}
-				seen := map[string]bool{}
-				first, rest := []Target{}, []Target{}
-				for _, t := range list[start:end] {
-					if !t.accepts(model, path) || seen[t.Provider] {
-						rest = append(rest, t)
-						continue
-					}
-					seen[t.Provider] = true
-					first = append(first, t)
-				}
-				copy(list[start:end], append(first, rest...))
-				start = end
-			}
-		}
+		all := targets()
+		list := routeCandidates(all, model, path)
 		session := ""
 		status := 503
 		blocked := map[string]bool{}
@@ -171,14 +104,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 		matched := false
 		attempts := 0
 		for _, t := range list {
-			if t.Model == "stealth/crux-alpha:free" && !time.Now().Before(cruxExpiry) {
-				continue
-			}
-			if !t.accepts(model, path) || blocked[t.Provider] {
-				continue
-			}
-			// OpenRouter can override the selected route or add paid services.
-			if t.Provider == "openrouter" && (p["models"] != nil || p["plugins"] != nil || p["preset"] != nil) {
+			if blocked[t.Provider] || !t.allowed(p) {
 				continue
 			}
 			matched = true
@@ -216,16 +142,15 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 					}
 				}
 			}
-			if t.Provider == "command" || t.Provider == "go" {
+			spec := sourceFor(t.Provider)
+			if spec.sessionHeader != "" {
 				if session == "" {
 					session = conversation(r, p, salt)
 				}
-				if t.Provider == "go" {
-					req.Header.Set("X-OpenCode-Session", session)
-					req.Header.Set("User-Agent", "QuectoLLM")
-				} else {
-					req.Header.Set("CommandCode-Session-Id", session)
-				}
+				req.Header.Set(spec.sessionHeader, session)
+			}
+			if spec.userAgent != "" {
+				req.Header.Set("User-Agent", spec.userAgent)
 			}
 			t.Key = ""
 			start := time.Now()
@@ -235,46 +160,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 			if err == nil {
 				status = res.StatusCode
 				if status >= 200 && status < 300 {
-					defer res.Body.Close()
-					w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
-					w.Header().Set("Cache-Control", "no-store")
-					w.Header().Set("X-Quecto-Model", id)
-					w.WriteHeader(status)
-					// Once headers go out, a retry could duplicate tool calls.
-					reader := newUsageReader(res.Header.Get("Content-Type"))
-					var first *int64
-					rc := http.NewResponseController(w)
-					buf := make([]byte, 32<<10)
-					for {
-						n, readErr := res.Body.Read(buf)
-						if n > 0 {
-							if first == nil {
-								ms := time.Since(start).Milliseconds()
-								first = &ms
-							}
-							reader.Feed(buf[:n])
-							if _, e := w.Write(buf[:n]); e != nil {
-								status = 499
-								break
-							}
-							if e := rc.Flush(); e != nil {
-								status = 499
-								break
-							}
-						}
-						if readErr != nil {
-							if readErr != io.EOF {
-								status = 502
-							}
-							break
-						}
-					}
-					if log != nil {
-						log(t, status, time.Since(start), time.Time{}, first, reader.Finish())
-					}
-					if status == 502 {
-						panic(http.ErrAbortHandler)
-					}
+					forwardResponse(w, res, t, start, log)
 					return
 				}
 				retry = res.Header.Get("Retry-After")
@@ -311,7 +197,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 				break
 			}
 		}
-		if !matched && len(list) > 0 {
+		if !matched && len(all) > 0 {
 			fail(404, "No matching model for this endpoint")
 			return
 		}
@@ -320,4 +206,48 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 		}
 		fail(status, "No available route or upstream rejected request")
 	})
+}
+
+// Once headers go out, a retry could duplicate tool calls.
+func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log recorder) {
+	status := res.StatusCode
+	defer res.Body.Close()
+	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Quecto-Model", t.Provider+"/"+t.Model)
+	w.WriteHeader(status)
+	reader := newUsageReader(res.Header.Get("Content-Type"))
+	var first *int64
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 32<<10)
+	for {
+		n, readErr := res.Body.Read(buf)
+		if n > 0 {
+			if first == nil {
+				ms := time.Since(start).Milliseconds()
+				first = &ms
+			}
+			reader.Feed(buf[:n])
+			if _, e := w.Write(buf[:n]); e != nil {
+				status = 499
+				break
+			}
+			if e := rc.Flush(); e != nil {
+				status = 499
+				break
+			}
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				status = 502
+			}
+			break
+		}
+	}
+	if log != nil {
+		log(t, status, time.Since(start), time.Time{}, first, reader.Finish())
+	}
+	if status == 502 {
+		panic(http.ErrAbortHandler)
+	}
 }

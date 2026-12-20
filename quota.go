@@ -17,15 +17,8 @@ func readQuota(id, key string) []quota {
 	if key == "" {
 		return nil
 	}
-	var url string
-	switch id {
-	case "go":
-		url = goBase + "/v1/usage"
-	case "synthetic":
-		url = "https://api.synthetic.new/v2/quotas"
-	case "command":
-		url = "https://api.commandcode.ai/alpha/billing/credits"
-	default:
+	url := sourceFor(id).quotaURL
+	if url == "" {
 		return nil
 	}
 	req, err := http.NewRequest(http.MethodGet, url, nil)

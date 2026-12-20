@@ -28,7 +28,8 @@ func TestCatalogPolicy(t *testing.T) {
 	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "SYNTHETIC_API_KEY"} {
 		t.Setenv(name, "")
 	}
-	refresh(false)
+	var current catalogStore
+	current.refresh(false)
 	c := current.Load()
 	if len(c.providers) != 4 || len(c.targets) != 0 {
 		t.Fatal("expected four providers and no routes without keys")
@@ -65,11 +66,9 @@ func TestLiveCatalog(t *testing.T) {
 		t.Skip("public metadata only")
 	}
 	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
-	for id, url := range map[string]string{
-		"command": commandBase, "go": goBase + "/v1", "openrouter": openRouterBase,
-		"synthetic": syntheticBase,
-	} {
-		rows, err := fetch(url)
+	for _, spec := range sources {
+		id := spec.id
+		rows, err := fetch(spec.catalogBase())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,8 +97,9 @@ func TestServer(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "{}") }))
 	defer upstream.Close()
 	m := Target{Provider: "command", Model: "small", Base: upstream.URL, Key: "redaction-marker"}
+	var current catalogStore
 	current.Store(&catalog{providers: []provider{{Models: []Target{m}}}, targets: []Target{m}})
-	s := httptest.NewServer(routes(""))
+	s := httptest.NewServer(current.routes(""))
 	defer s.Close()
 	c := http.Client{Timeout: 3 * time.Second}
 	stream, err := c.Get(s.URL + "/events")
@@ -145,7 +145,7 @@ func TestServer(t *testing.T) {
 			r.SetBasicAuth("local", "dummy")
 		}
 		w := httptest.NewRecorder()
-		routes("dummy").ServeHTTP(w, r)
+		current.routes("dummy").ServeHTTP(w, r)
 		if w.Code != code {
 			t.Fatal(w.Code)
 		}

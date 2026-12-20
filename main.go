@@ -77,7 +77,7 @@ func (j *journal) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func routes(secret string) http.Handler {
+func (current *catalogStore) routes(secret string) http.Handler {
 	j := &journal{listeners: make(map[chan event]bool), history: []event{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +109,7 @@ func routes(secret string) http.Handler {
 	})
 	if current.Load().demo {
 		mux.HandleFunc("POST /demo", func(w http.ResponseWriter, r *http.Request) {
-			replay(w, r, j)
+			replay(w, r, j, current.Load().targets)
 		})
 	} else {
 		mux.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j.record))
@@ -166,17 +166,18 @@ func main() {
 	if !ln.Addr().(*net.TCPAddr).IP.IsLoopback() && secret == "" {
 		log.Fatal("QUECTO_TOKEN required for non-loopback")
 	}
+	var current catalogStore
 	if *demo {
 		current.Store(demoCatalog())
 	} else {
-		refresh(*freeOnly)
+		current.refresh(*freeOnly)
 		go func() {
 			for range time.Tick(time.Minute) {
-				refresh(*freeOnly)
+				current.refresh(*freeOnly)
 			}
 		}()
 	}
-	srv := &http.Server{Handler: routes(secret), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
+	srv := &http.Server{Handler: current.routes(secret), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
 	url := "http://" + ln.Addr().String()
 	log.Print(url)
 	if *tray {

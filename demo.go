@@ -51,9 +51,9 @@ func (demoTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func replay(w http.ResponseWriter, r *http.Request, j *journal) {
+func replay(w http.ResponseWriter, r *http.Request, j *journal, targets []Target) {
 	// Each run starts with fresh cooldowns and can only use the in-memory transport.
-	h := engine(func() []Target { return current.Load().targets }, j.record, demoTransport{})
+	h := engine(func() []Target { return targets }, j.record, demoTransport{})
 	req, _ := http.NewRequestWithContext(r.Context(), "POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto"}`))
 	h.ServeHTTP(w, req)
 }

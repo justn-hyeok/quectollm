@@ -9,10 +9,9 @@ import (
 )
 
 func TestOfflineReplay(t *testing.T) {
-	old := current.Load()
-	defer current.Store(old)
+	var current catalogStore
 	current.Store(demoCatalog())
-	h := routes("")
+	h := current.routes("")
 	for range 2 {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1/demo", nil))
@@ -73,8 +72,7 @@ func TestQuotaOrderingAndFreeOnly(t *testing.T) {
 }
 
 func TestFreeOnlyRoutes(t *testing.T) {
-	old := current.Load()
-	defer current.Store(old)
+	var current catalogStore
 	c := newCatalog()
 	c.freeOnly = true
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("paid request escaped") }))
@@ -84,13 +82,13 @@ func TestFreeOnlyRoutes(t *testing.T) {
 	current.Store(c)
 	for _, path := range []string{"/v1/chat/completions", "/v1/messages", "/v1/responses"} {
 		w := httptest.NewRecorder()
-		routes("").ServeHTTP(w, httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(`{"model":"go/paid"}`)))
+		current.routes("").ServeHTTP(w, httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(`{"model":"go/paid"}`)))
 		if w.Code != 404 {
 			t.Fatal(path, w.Code)
 		}
 	}
 	w := httptest.NewRecorder()
-	routes("").ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/v1/models", nil))
+	current.routes("").ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/v1/models", nil))
 	if strings.Contains(w.Body.String(), "paid") || strings.Contains(w.Body.String(), "quality") {
 		t.Fatal(w.Body.String())
 	}
