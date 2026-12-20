@@ -190,3 +190,59 @@ func TestCommandNoWindows(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedKeyApproval(t *testing.T) {
+	var c catalogStore
+	c.Store(newCatalog())
+	for _, spec := range sources {
+		t.Setenv(spec.env, "")
+		if spec.alias != "" {
+			t.Setenv(spec.alias, "")
+		}
+	}
+	value := rand.Text()
+	allow, reloaded := false, false
+	prompts := 0
+	svc := &setupService{current: &c, reload: func() { reloaded = true }, readKey: func(id string, interactive bool) (string, bool) {
+		if interactive {
+			prompts++
+		}
+		if id != "command" {
+			return "", false
+		}
+		if !interactive || !allow {
+			return "", true
+		}
+		return value, false
+	}}
+	svc.loadSaved()
+	keys, _ := openKeys("")
+	h := c.routes("", remoteOptions{keys: keys, setup: svc})
+	check := func(id string, admin bool, status int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "http://localhost/admin/keychain/"+id, nil)
+		if admin {
+			r.Header.Set("X-Quecto-Admin", "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status || strings.Contains(w.Body.String(), value) {
+			t.Fatalf("%s: HTTP %d", id, w.Code)
+		}
+	}
+	check("command", false, 403)
+	check("go", true, 404)
+	if prompts != 0 {
+		t.Fatal("unexpected prompt")
+	}
+	check("command", true, 403)
+	if reloaded {
+		t.Fatal("denial was ignored")
+	}
+	allow = true
+	check("command", true, 200)
+	check("command", true, 404)
+	if prompts != 2 || !reloaded || c.credential(sourceFor("command")) != value {
+		t.Fatal("unlock failed")
+	}
+}

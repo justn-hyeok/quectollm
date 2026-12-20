@@ -99,15 +99,18 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		events := append([]event{}, j.history...)
 		j.Unlock()
 		c := current.Load()
-		var configured []string
+		var configured, locked []string
 		if opts.setup != nil {
 			for _, spec := range sources {
+				if _, ok := opts.setup.locked.Load(spec.id); ok {
+					locked = append(locked, spec.id)
+				}
 				if current.credential(spec) != "" {
 					configured = append(configured, spec.id)
 				}
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"configured": configured, "providers": c.providers, "events": events, "quotas": c.quotas, "free_only": c.freeOnly, "demo": c.demo, "setup": opts.setup != nil})
+		json.NewEncoder(w).Encode(map[string]any{"locked": locked, "configured": configured, "providers": c.providers, "events": events, "quotas": c.quotas, "free_only": c.freeOnly, "demo": c.demo, "setup": opts.setup != nil})
 	})
 	api := http.NewServeMux()
 	api.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {

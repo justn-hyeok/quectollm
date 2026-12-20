@@ -13,12 +13,26 @@ static NSMutableDictionary *queryFor(const char *provider) {
            (id)kSecAttrService:@"QuectoLLM.providers",
            (id)kSecAttrAccount:[NSString stringWithUTF8String:provider]} mutableCopy];
 }
-static char *providerKey(const char *provider) {
+static char *providerKey(const char *provider, int interactive, int *blocked) {
  @autoreleasepool {
   NSMutableDictionary *q=queryFor(provider);
   q[(id)kSecReturnData]=@YES;
   CFTypeRef data=NULL;
-  OSStatus status=SecItemCopyMatching((CFDictionaryRef)q,&data);
+  // The login keychain uses the legacy macOS backend. Suppress UI only during single-threaded startup.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  Boolean previous=false;
+  OSStatus status=errSecSuccess;
+  if(!interactive) {
+   status=SecKeychainGetUserInteractionAllowed(&previous);
+   if(status==errSecSuccess) status=SecKeychainSetUserInteractionAllowed(false);
+  }
+  if(status==errSecSuccess) {
+   status=SecItemCopyMatching((CFDictionaryRef)q,&data);
+   if(!interactive) SecKeychainSetUserInteractionAllowed(previous);
+  }
+#pragma clang diagnostic pop
+  *blocked=status!=errSecSuccess && status!=errSecItemNotFound;
   [q release];
   if(status!=errSecSuccess) return NULL;
   NSString *value=[[NSString alloc] initWithData:(NSData *)data encoding:NSUTF8StringEncoding];
@@ -70,20 +84,26 @@ import "C"
 import "unsafe"
 
 func localSetup(c *catalogStore) *setupService {
-	for _, spec := range sources {
-		if c.credential(spec) != "" {
-			continue
-		}
-		id := C.CString(spec.id)
-		key := C.providerKey(id)
-		C.free(unsafe.Pointer(id))
-		if key != nil {
-			c.saved.Store(spec.id, C.GoString(key))
-			C.free(unsafe.Pointer(key))
-		}
-	}
-	return &setupService{current: c, reload: func() { c.refresh(c.Load().freeOnly) }, clipboard: confirmedKey, save: saveProviderKey, verify: verifyProvider}
+	s := &setupService{current: c, reload: func() { c.refresh(c.Load().freeOnly) }, clipboard: confirmedKey, save: saveProviderKey, verify: verifyProvider, readKey: readProviderKey}
+	s.loadSaved()
+	return s
 }
+
+func readProviderKey(provider string, interactive bool) (string, bool) {
+	id := C.CString(provider)
+	defer C.free(unsafe.Pointer(id))
+	var ask, blocked C.int
+	if interactive {
+		ask = 1
+	}
+	key := C.providerKey(id, ask, &blocked)
+	if key == nil {
+		return "", blocked != 0
+	}
+	defer C.free(unsafe.Pointer(key))
+	return C.GoString(key), false
+}
+
 func confirmedKey(spec source) (string, func()) {
 	name := C.CString(spec.name)
 	defer C.free(unsafe.Pointer(name))

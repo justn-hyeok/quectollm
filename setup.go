@@ -15,6 +15,8 @@ import (
 
 type setupService struct {
 	mu        sync.Mutex
+	locked    sync.Map // provider IDs requiring explicit Keychain approval
+	readKey   func(string, bool) (string, bool)
 	current   *catalogStore
 	session   *pairing
 	busy      bool
@@ -42,8 +44,51 @@ func (s *setupService) active() *pairing {
 	return s.session
 }
 
+func (s *setupService) loadSaved() {
+	for _, spec := range sources {
+		if s.current.credential(spec) != "" {
+			continue
+		}
+		key, blocked := s.readKey(spec.id, false)
+		if blocked {
+			s.locked.Store(spec.id, true)
+		} else if key != "" {
+			s.current.saved.Store(spec.id, key)
+		}
+	}
+}
+
+func (s *setupService) unlock(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, locked := s.locked.Load(id); !locked {
+		w.WriteHeader(404)
+		return
+	}
+	if !s.mu.TryLock() {
+		w.WriteHeader(409)
+		return
+	}
+	defer s.mu.Unlock()
+	if _, locked := s.locked.Load(id); !locked || s.busy || s.active() != nil {
+		w.WriteHeader(409)
+		return
+	}
+	key, blocked := s.readKey(id, true)
+	if blocked {
+		w.WriteHeader(403)
+		return
+	}
+	s.locked.Delete(id)
+	if key != "" {
+		s.current.saved.Store(id, key)
+		s.reload()
+	}
+	w.Write([]byte("{}"))
+}
+
 func (s *setupService) register(m *http.ServeMux) {
 	m.HandleFunc("POST /admin/setup/{action}", s.admin)
+	m.HandleFunc("POST /admin/keychain/{id}", s.unlock)
 }
 
 func (s *setupService) admin(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +116,7 @@ func (s *setupService) admin(w http.ResponseWriter, r *http.Request) {
 		}
 		for i, id := range in.Providers {
 			spec := sourceFor(id)
-			if spec.id == "" || slices.Contains(in.Providers[:i], id) || s.current.credential(spec) != "" {
+			if _, locked := s.locked.Load(id); locked || spec.id == "" || slices.Contains(in.Providers[:i], id) || s.current.credential(spec) != "" {
 				w.WriteHeader(400)
 				return
 			}

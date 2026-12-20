@@ -425,6 +425,7 @@ async function admin(path, method='GET', body) {
     body:JSON.stringify(body)
   })
   if (path==='keys' && method==='POST' && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
+  if (!res.ok && path.startsWith('keychain/')) throw Error(res.status===409?'다른 키 연결을 먼저 마쳐주세요':'키체인 접근을 확인하세요')
   if (!res.ok && path.startsWith('setup/')) {
     if(res.status===410) return {expired:true}
     if(res.status===502 && path==='setup/import') throw Error((await res.text()).trim()+' · 저장하지 않았습니다')
@@ -434,7 +435,7 @@ async function admin(path, method='GET', body) {
   if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '키 요청 실패 · HTTP '+res.status)
   if (method==='GET' || method==='POST') return res.json()
 }
-let configuredIds=new Set(), control='', pollPair
+let lockedIds=new Set(), configuredIds=new Set(), control='', pollPair
 const pairingDialog=el('pairDialog')
 function showPair(session,notice){
   const options=el('pairOptions')
@@ -457,9 +458,9 @@ function showPair(session,notice){
       const input=add(label,'input','')
       input.type='checkbox'
       input.value=id
-      input.disabled=configuredIds.has(id)
+      input.disabled=configuredIds.has(id) || lockedIds.has(id)
       input.onchange=()=>el('pairStart').disabled=!options.querySelector(':checked')
-      label.append(name+(input.disabled?' · 등록됨':''))
+      label.append(name+(lockedIds.has(id)?' · 키체인 승인 필요':input.disabled?' · 등록됨':''))
     }
     el('pairStart').disabled=true
   } else if(session.approved){
@@ -727,7 +728,8 @@ function navigate(){
   if(location.hash) el('heading').focus({preventScroll:true})
 }
 window.addEventListener('hashchange',navigate)
-function renderProviders({providers=[],quotas,demo,free_only,setup,configured}){
+function renderProviders({providers=[],quotas,demo,free_only,setup,configured,locked}){
+  lockedIds=new Set(locked || [])
   configuredIds=new Set(configured || [])
   el('pairOpen').hidden=!setup
   canManage=localAdmin && demo===false
@@ -764,7 +766,16 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured}){
     add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
     const models=p.models||[]
     for(const m of models) modelList.push({...m,provider:p.id})
-    add(card,'p',p.note || '연결 설정을 확인하세요.')
+    if(lockedIds.has(p.id)){
+      const unlock=add(card,'button','저장된 키 연결')
+      const feedback=add(card,'p','키체인 승인이 필요합니다')
+      feedback.role='status'
+      unlock.onclick=()=>runAdmin(feedback,unlock,async()=>{
+        await admin('keychain/'+p.id,'POST')
+        await refresh()
+        return ''
+      })
+    } else add(card,'p',p.note || '연결 설정을 확인하세요.')
     const limits = (quotas?.[p.id] || []).filter(q=>Number.isFinite(q.remaining) && q.remaining>=0 && q.remaining<=100)
     if (!limits.length) add(card,'small','잔여량 정보 없음','quota')
     for (const q of limits) {
