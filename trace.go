@@ -13,6 +13,7 @@ import (
 )
 
 type event struct {
+	Tier      int      `json:"tier"`
 	RequestID string   `json:"request_id"`
 	Attempt   int      `json:"attempt"`
 	KeyID     string   `json:"key_id"`

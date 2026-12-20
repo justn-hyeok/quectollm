@@ -12,6 +12,7 @@ import (
 )
 
 type Target struct {
+	rank      routeRank
 	rates     *rates
 	Provider  string   `json:"-"`
 	Model     string   `json:"id"`

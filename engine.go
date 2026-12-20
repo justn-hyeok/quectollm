@@ -103,6 +103,10 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			return
 		}
 		all := scopedTargets(r, targets())
+		adaptive := model == "auto" || model == "quality"
+		if adaptive {
+			all = rankTargets(all, log.recentEvents(), path, time.Now())
+		}
 		list := routeCandidates(all, model, path)
 		session := conversation(r, p, salt)
 		trace := newTrace(r, model, path, session, salt)
@@ -114,7 +118,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		}
 
 		preferred, _ := r.Context().Value(scheduledProvider{}).(string)
-		if preferred != "" && (model == "auto" || model == "quality") {
+		if preferred != "" && adaptive {
 			for i, t := range list {
 				if t.Provider == preferred && t.allowed(p) && !time.Now().Before(cooldown(t)) {
 					copy(list[1:i+1], list[:i])
@@ -145,11 +149,18 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			if attempts >= 8 {
 				break
 			}
-			if attempts == 0 && t.Provider == preferred && (model == "auto" || model == "quality") {
-				reason = model + " · 시간대 우선"
+			if adaptive {
+				if attempts == 0 && t.Provider == preferred {
+					reason = model + " · 시간대 우선"
+				} else if info := t.rankReason(); info != "" {
+					if attempts == 0 {
+						reason = model
+					}
+					reason += " · " + info
+				}
 			}
 			attempts++
-			trace.Attempt = attempts
+			trace.Attempt, trace.Tier = attempts, t.Tier
 			trace.Provider, trace.Model, trace.Reason = t.Provider, t.Model, reason
 			p["model"], _ = json.Marshal(t.Model)
 			data, _ := json.Marshal(p)

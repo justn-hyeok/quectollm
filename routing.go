@@ -87,21 +87,21 @@ func backoff(status int, retry string) time.Duration {
 }
 
 func (c *catalog) prepare() {
-	remaining := map[string]float64{}
 	for i := range c.providers {
 		p := &c.providers[i]
-		for _, q := range c.quotas[p.ID] {
-			if v, ok := remaining[p.ID]; !ok || q.Remaining < v {
-				remaining[p.ID] = q.Remaining
-			}
-		}
-		v, known := remaining[p.ID]
-		if known && v == 0 {
+		limit := tightestQuota(c.quotas[p.ID])
+		exhausted := limit != nil && limit.Remaining == 0
+		if exhausted {
 			p.Note += " · 한도 소진으로 유료 모델 일시 중지"
 		}
 		p.Models = slices.DeleteFunc(p.Models, func(t Target) bool {
-			return t.Tier > 0 && (c.freeOnly || (known && v == 0))
+			return t.Tier > 0 && (c.freeOnly || exhausted)
 		})
+		for i := range p.Models {
+			if p.Models[i].Tier > 0 {
+				p.Models[i].rank = routeRank{limit: limit}
+			}
+		}
 		p.Enabled = len(p.Models) > 0
 	}
 	// Interleave providers so one large catalog cannot exhaust the fallback budget.
@@ -116,7 +116,7 @@ func (c *catalog) prepare() {
 			break
 		}
 	}
-	// The engine preserves this order within each price tier.
+	// Default order before per-request performance adjustments.
 	slices.SortStableFunc(c.targets, func(a, b Target) int {
 		if a.Tier != b.Tier {
 			return a.Tier - b.Tier
@@ -124,6 +124,6 @@ func (c *catalog) prepare() {
 		if a.Tier == 0 {
 			return 0
 		}
-		return cmp.Compare(remaining[b.Provider], remaining[a.Provider])
+		return cmp.Compare(b.rank.remaining(), a.rank.remaining())
 	})
 }

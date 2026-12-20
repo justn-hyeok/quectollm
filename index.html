@@ -219,6 +219,15 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 #capture{display:grid;gap:14px}
 @media(max-width:760px){#totals{grid-template-columns:1fr 1fr}#totals .summary{padding:0;border:0}#detail{padding:14px}#detailTabs button{padding-inline:8px}}
 #scheduleBar{margin-bottom:18px}
+#rankingDialog{width:min(680px,94%)}
+#rankingDialog p{margin:12px 0}
+#rankingList{list-style:none;padding:0}
+#rankingList li{padding:12px 0;border-top:1px solid var(--line)}
+#rankingList small{display:block;margin-top:4px}
+#rankingList code{overflow-wrap:anywhere;color:var(--secondary)}
+#rankingList .row{justify-content:flex-start}
+#rankingList li:first-child strong{color:var(--accent)}
+@media(max-width:540px){#rankingDialog{padding:16px}}
 #scheduleDialog{width:min(620px,94%)}
 #scheduleForm{display:grid;gap:14px;margin-top:12px}
 #scheduleRows>div{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
@@ -350,8 +359,20 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <section id="plans" hidden>
 <div class="row" id="scheduleBar" hidden>
 <div class="bar"><strong id="scheduleActive"></strong><small id="scheduleSummary"></small></div>
-<button id="scheduleOpen">시간대 설정</button>
+<div class="bar"><button id="rankingOpen">자동 선택 기준</button><button id="scheduleOpen">시간대 설정</button></div>
 </div>
+<dialog id="rankingDialog" aria-labelledby="rankingTitle">
+<div class="row"><h2 id="rankingTitle">등급별 공급자 우선순위</h2><button id="rankingClose">닫기</button></div>
+<div class="toolbar">
+<select id="rankingMode" aria-label="라우팅 방식"><option>auto</option><option>quality</option></select>
+<select id="rankingPath" aria-label="API 경로"><option>chat/completions</option><option>messages</option><option>responses</option></select>
+<button id="rankingReload">새로고침</button>
+</div>
+<p>각 등급에서 공급자별 첫 후보를 표시합니다. 시간대 설정, 키 권한, 오류 후 대기 상태에 따라 실제 순서가 달라질 수 있습니다.</p>
+<small id="rankingStatus" role="status"></small>
+<ol id="rankingList"></ol>
+<p>같은 등급에서 잔여량이 많고 한도 갱신이 가까우면 우선합니다. 최근 100회 중 지난 1시간 동안 같은 공급자·등급·API에서 성공한 기록을 사용합니다. 첫 응답 중앙값과 입력 토큰 기준 캐시 적중률은 각각 3건부터 반영합니다.</p>
+</dialog>
 <dialog id="scheduleDialog" aria-labelledby="scheduleTitle">
 <div class="row"><h2 id="scheduleTitle">시간대별 우선 공급자</h2><button id="scheduleClose">닫기</button></div>
 <form id="scheduleEditor">
@@ -495,7 +516,7 @@ function add(parent, tag, text, cls='') {
 }
 const localAdmin = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
 async function admin(path, method='GET', body, download=false) {
-  const readHistory=method==='GET' && /^(analytics|logs)([?\/]|$)/.test(path)
+  const readHistory=method==='GET' && /^(analytics|logs|ranking)([?\/]|$)/.test(path)
   if (!canManage && !readHistory && !(localAdmin && path==='schedule')) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
   const res = await fetch('/admin/'+path, {
     method,cache:'no-store',redirect:'error',
@@ -776,6 +797,33 @@ const statusPages = {
   synthetic:'https://status.synthetic.new/'
 }
 const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+let rankingVersion=0
+async function loadRanking(){
+  const version=++rankingVersion
+  const status=el('rankingStatus'),list=el('rankingList')
+  list.replaceChildren()
+  status.textContent='조회 중…'
+  try{
+    const data=await admin('ranking?'+new URLSearchParams({mode:el('rankingMode').value,path:el('rankingPath').value}))
+    if(version!==rankingVersion) return
+    status.textContent=data.length?'':'이 조건에 맞는 공급자가 없습니다.'
+    for(const item of data){
+      const li=add(list,'li',''),line=add(li,'div','','row')
+      add(line,'span',['무료','저가','일반'][item.tier],'tag')
+      add(line,'strong',names.get(item.provider)||item.provider)
+      add(line,'code',item.model)
+      add(li,'small',item.reason || '기본 순서')
+    }
+  }catch(error){
+    if(version===rankingVersion)status.textContent=error.message
+  }
+}
+el('rankingOpen').onclick=()=>{
+  el('rankingDialog').showModal()
+  loadRanking()
+}
+el('rankingClose').onclick=()=>el('rankingDialog').close()
+el('rankingReload').onclick=el('rankingMode').onchange=el('rankingPath').onchange=loadRanking
 const scheduleDialog=el('scheduleDialog'),scheduleRows=el('scheduleRows')
 let scheduleVersion=0
 function showSchedule(data){
@@ -880,6 +928,7 @@ function navigate(){
   el('historyControls').hidden=id!=='metrics' && id!=='logsPage'
   if(detail.open) detail.close()
   if(scheduleDialog.open) scheduleDialog.close()
+  if(el('rankingDialog').open) el('rankingDialog').close()
   loadHistory()
   el('overview').classList.toggle('pulse',id==='plans')
   el('activity').hidden=id!=='plans'
@@ -1278,6 +1327,7 @@ function renderActivity() {
     const meta=add(item,'div','','row')
     add(meta,'small',names.get(e.provider) || e.provider)
     add(meta,'small',clock.format(new Date(e.time))+' · '+e.ms+' ms','number')
+    if(e.reason) add(item,'small',e.reason)
   }
 }
 function renderStats() {

@@ -92,9 +92,7 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 	})
 	mux.HandleFunc("GET /events", j.stream)
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		j.Lock()
-		events := append([]event{}, j.history...)
-		j.Unlock()
+		events := j.recentEvents()
 		c := current.Load()
 		var configured, locked []string
 		if opts.setup != nil {
@@ -148,6 +146,31 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 	admin := http.NewServeMux()
 	if opts.logs != nil {
 		opts.logs.register(admin)
+		admin.HandleFunc("GET /admin/ranking", func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			mode, path := q.Get("mode"), q.Get("path")
+			if (mode != "auto" && mode != "quality") || (path != chat && path != "messages" && path != "responses") {
+				w.WriteHeader(400)
+				return
+			}
+			type choice struct {
+				Provider string `json:"provider"`
+				Model    string `json:"model"`
+				Tier     int    `json:"tier"`
+				Reason   string `json:"reason"`
+			}
+			choices := []choice{}
+			ranked := rankTargets(current.Load().targets, j.recentEvents(), path, time.Now())
+			seen := map[rankGroup]bool{}
+			for _, t := range routeCandidates(ranked, mode, path) {
+				key := rankGroup{t.Provider, t.Tier}
+				if !seen[key] {
+					seen[key] = true
+					choices = append(choices, choice{t.Provider, t.Model, t.Tier, t.rankReason()})
+				}
+			}
+			json.NewEncoder(w).Encode(choices)
+		})
 	}
 	if opts.schedule != nil {
 		admin.HandleFunc("GET /admin/schedule", opts.schedule.admin)
