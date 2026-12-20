@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QuectoLLM · 라우터</title>
 <style>
-:root{color-scheme:dark;--ink:#edf2f1;--muted:#a0aaa9;--line:#292f30;--wash:#191e20;--accent:#57e5b1;--warm:#ffa077;--side:206px;--paper:#0d1011;--surface:#121617;--hover:#202627;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+:root{color-scheme:dark;--ink:#edf2f1;--muted:#a0aaa9;--line:#292f30;--wash:#191e20;--accent:#57e5b1;--warm:#ffa077;--paper:#0d1011;--surface:#121617;--hover:#202627;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
@@ -17,7 +17,7 @@ a{color:inherit;text-decoration:none}
 button,input,select{font:inherit;color:inherit;border-radius:6px;border:1px solid #353c3d;background:var(--wash);font-size:13px;min-height:32px;max-width:100%}
 button,select{cursor:pointer}
 button{font-weight:550;padding:5px 11px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:7px}
-button:hover,nav a:hover{background:var(--hover)}
+button:hover{background:var(--hover)}
 .primary,#createKey,#saveNetwork,#copySecret{background:var(--accent);color:#05261b;border-color:transparent;font-weight:650}
 .primary:hover,#createKey:hover,#saveNetwork:hover,#copySecret:hover{background:#82f2ca}
 button:disabled{opacity:.55;cursor:wait}
@@ -29,36 +29,34 @@ small,p,.muted,th{color:var(--muted);font-size:13px}
 code,.number,td{font-variant-numeric:tabular-nums}
 code{font:12px/1.5 var(--mono);overflow-wrap:anywhere}
 svg{width:18px;height:18px;flex:none;vertical-align:middle}
-.row,.toolbar,.top,.brand,nav a,.crumb,.foot,.title,.bar,.mode{display:flex;align-items:center;gap:10px}
-.row,.top,.foot{justify-content:space-between}
+.row,.toolbar,.brand,nav a,.foot,.title,.bar,.mode{display:flex;align-items:center;gap:10px}
+.row,.foot{justify-content:space-between}
 .row,.toolbar,.bar{flex-wrap:wrap}
-aside{position:fixed;inset:0 auto 0 0;width:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;background:#0a0d0e;overflow:auto}
-.brand{min-height:50px;padding:0 16px;font-size:18px;color:var(--ink);letter-spacing:-.8px;font-weight:740;border-bottom:1px solid var(--line)}
+header{border-bottom:1px solid var(--line);background:#090c0d}
+.rail,.wrap{max-width:1420px;margin:auto;padding:0 clamp(18px,4vw,66px)}
+.rail{display:flex;align-items:center;gap:clamp(14px,3vw,52px)}
+.brand{height:62px;font-size:20px;letter-spacing:-.9px;font-weight:750}
 .brand svg{width:28px;height:28px}
 .brand strong{font-weight:500;color:var(--muted)}
-nav{padding:10px}
-nav small{display:block;font-size:10.5px;font-weight:650;text-transform:uppercase;color:#939f9f;letter-spacing:1px;margin:16px 10px 6px}
-nav a{padding:7px 10px;border-radius:6px;color:#bcc5c5;font-size:13px;margin:2px 0;font-weight:500}
-nav a[aria-current]{color:var(--accent);background:#123029;font-weight:650}
-.foot{margin-top:auto;padding:16px 20px;border-top:1px solid var(--line);font-size:12px}
-main{margin-left:var(--side)}
-.top{height:50px;border-bottom:1px solid var(--line);padding:0 30px}
-.crumb{font-size:13px;color:var(--muted)}
-.crumb strong{color:var(--ink);font-weight:550}
-#stream{font-size:12px}
-.wrap{padding:22px clamp(20px,2.4vw,40px) 60px;max-width:1560px;margin:auto}
-.title svg{width:20px;height:20px}
-#intro{margin:5px 0 18px;font-size:13px}
-#demo{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px;color:var(--muted);font-size:12px}
+nav{display:flex;gap:clamp(12px,2vw,32px);overflow:auto}
+nav a{white-space:nowrap;color:#aeb9b7;gap:6px;height:62px;border-bottom:2px solid transparent;font-weight:550}
+nav a[aria-current]{color:var(--accent);border-color:currentColor}
+nav a:hover{color:white;background:none}
+.foot{margin-left:auto;white-space:nowrap}
+.wrap{padding-block:30px 60px}
+.pageHead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.title{font-size:28px;font-weight:730;letter-spacing:-1.3px}
+#intro{margin-top:5px}
+#demo{color:var(--muted);font-size:12px}
 #demo span{flex:1}
 #connect{position:relative}
 #address{color:var(--muted)}
 #help{position:absolute;right:0;top:100%;background:var(--wash);z-index:2;padding:8px}
 #help:empty,#policy:empty{display:none}
 #policy{color:var(--accent)}
-.panel,.sheet,#summary,#providers{border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:auto}
-#summary,#providers{gap:1px;background:var(--line)}
-.summary,article{background:var(--surface);min-width:0}
+.panel,.sheet,#providers{border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:auto}
+#providers{gap:1px;background:var(--line)}
+article{background:var(--surface);min-width:0}
 .panel{margin:15px 0 10px;max-height:65vh}
 .sheet .panel{border:0;border-top:1px solid var(--line);margin:0;border-radius:0}
 .sheet{margin:16px 0}
@@ -93,9 +91,27 @@ progress::-webkit-progress-bar{background:#303839}
 progress::-webkit-progress-value{background:currentColor}
 progress::-moz-progress-bar{background:currentColor}
 #setup,#modelCount{margin:14px 0}
-#summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:18px}
-.summary{padding:12px 16px}
-.summary strong{display:block;font:600 21px var(--mono);margin-top:4px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.pulse{background:#67efba;color:#071e18;padding:22px 26px;border-radius:12px;margin-bottom:28px}
+#summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-bottom:20px}
+.summary small,.pulse small{color:inherit;font-weight:550}
+.summary strong{display:block;font:550 clamp(23px,2.7vw,42px)/1.2 var(--mono);margin-top:6px;letter-spacing:-.06em;overflow-wrap:anywhere;word-break:break-all}
+.pulse .summary+.summary{border-left:1px solid #0e472d40;padding-left:2vw}
+#tape{display:grid;grid-template-columns:repeat(100,1fr);gap:clamp(1px,.22vw,4px);height:28px;margin-bottom:8px}
+#tape i{background:#0a332621;border-radius:1px}
+#tape .hit{background:#08281e}
+#tape .miss{background:repeating-linear-gradient(135deg,#762613 0 3px,#ffb293 3px 5px)}
+.board{display:grid;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);gap:28px}
+.board>div{min-width:0}
+.board h2{font-size:18px}
+.board a{font-size:12px;color:var(--accent)}
+.board a:hover{text-decoration:underline}
+#count{margin-left:8px;font:12px var(--mono);color:var(--muted)}
+#feed{margin-top:12px;border-top:1px solid var(--line)}
+#feed>div{padding:13px 0;border-bottom:1px solid var(--line)}
+#feed code{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+#feed small{font-size:12px}
+#feed .row+.row{margin-top:3px}
+#idle{padding:24px 0}
 #stats td:not(:first-child),#metrics th:not(:first-child){text-align:right}
 #stats td:first-child,#logs td:nth-child(3),#modelRows td:first-child{min-width:175px;white-space:normal;max-width:370px}
 fieldset{border:0;min-width:0;padding:0}
@@ -113,20 +129,32 @@ dialog{background:var(--surface);border:1px solid var(--line);border-radius:10px
 dialog::backdrop{background:#000a}
 dialog .row{gap:9px}
 [role=status]:not(:empty){font-size:13px}
-@media(max-width:950px){
-:root{--side:186px}.brand{font-size:18px;padding:0 12px}
-#providers,.settings{grid-template-columns:1fr}
-#summary{grid-template-columns:repeat(2,minmax(0,1fr))}
-.crumb span,.crumb svg{display:none}
+@media(max-width:1100px){
+.rail{flex-wrap:wrap;gap:0}
+nav{order:3;width:100%;gap:24px}
+nav a{height:42px}
+.brand{height:48px}
+.board,.settings{grid-template-columns:1fr}
 }
 @media(max-width:720px){
-aside{position:static;width:100%;border-right:0;overflow:visible}.brand{min-height:48px}
-nav{display:flex;gap:4px;overflow:auto;padding:6px 12px;border-bottom:1px solid var(--line)}
-nav small,.crumb{display:none}nav a{white-space:nowrap;font-size:13px;padding:8px 10px}
-.foot{position:absolute;top:4px;right:0;padding:10px 13px;border:0}
-main{margin-left:0}.wrap{padding:22px 14px}.top{padding:0 14px;height:auto;min-height:48px}
+.rail,.wrap{padding-inline:14px}
+.wrap{padding-block:20px}
+.brand{font-size:17px;gap:5px}
+.foot{gap:6px}
+#stream,#sign{font-size:10px}
+nav{gap:18px}
+nav a{font-size:12px}
+nav svg{display:none}
+.title{font-size:23px}
+.pageHead{margin-bottom:14px}
+#providers{grid-template-columns:1fr}
+#summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pulse{padding:16px;margin-bottom:20px}
+.pulse .summary+.summary{border:0;padding:0}
+.pulse small,.summary small{font-size:11px}
+#tape{height:20px}
 #address{font-size:11px}#connect{gap:6px}.toolbar input[type=search]{width:100%}
-th,td{padding:9px 12px}.summary{padding:12px}.summary strong{font-size:18px}
+th,td{padding:9px 12px}
 }
 tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-space:normal;min-width:100px}
 #keyPage fieldset.row{gap:5px;justify-content:start;flex-wrap:nowrap}
@@ -140,12 +168,12 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 #heading:focus{outline:none}
 #sign{font-weight:600;color:var(--muted)}
 #demo a{text-decoration:underline}
-@media(max-width:460px){#demo span{flex-basis:100%}.pair{grid-template-columns:1fr}.toolbar button:last-child{margin-left:0}.top{padding:8px 12px}#connect{width:100%;justify-content:space-between}#address{max-width:65%}}
+@media(max-width:460px){#demo span{flex-basis:100%}.pair{grid-template-columns:1fr}.toolbar button:last-child{margin-left:0}#connect{width:100%;justify-content:space-between}#address{max-width:65%}}
 </style>
 </head>
 <body>
-<aside>
-<div class="brand">
+<header><div class="rail">
+<a class="brand" href="#plans">
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
     <rect width="64" height="64" rx="15" fill="#040b09"/>
     <g fill="none" stroke="#ecf6ef" stroke-width="7" stroke-linecap="round">
@@ -155,32 +183,27 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
     <circle cx="42" cy="10" r="5" fill="#2ef2a8"/>
   </svg>
   <span>Quecto<strong>LLM</strong></span>
-</div>
+</a>
 <nav aria-label="주 메뉴">
-<small>AI Gateway</small>
+<a href="#plans"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 7V3m8 4V3M5 7h14v4a7 7 0 0 1-14 0zM12 18v4"/></svg>라우팅 현황</a>
 <a href="#keyPage" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 13a6 6 0 1 0-3-3L3 18v4h4v-3h3v-3zM16 7h.01"/></svg>가상 키</a>
-<a href="#models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>모델 및 엔드포인트</a>
-<a href="#plans"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 7V3m8 4V3M5 7h14v4a7 7 0 0 1-14 0zM12 18v4"/></svg>공급자 및 한도</a>
-<small>Observability</small>
+<a href="#models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>모델</a>
 <a href="#metrics"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v16h17M9 16v-5m5 5V5m5 11V9"/></svg>사용량</a>
 <a href="#logsPage"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8m-8 4h8m-8 4h5"/></svg>요청 로그</a>
-<small data-admin hidden>Settings</small>
 <a href="#connections" data-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20"/></svg>연결 설정</a>
 </nav>
 <div class="foot"><span id="stream" role="status">연결 중</span><small id="sign">LOCAL</small></div>
-</aside>
-<main>
-<header class="top">
-<div class="crumb"><span>QuectoLLM</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg><strong id="crumb"></strong></div>
+</div></header>
+<main class="wrap">
+<div class="pageHead">
+<div><h1 class="title" id="heading" tabindex="-1">QuectoLLM</h1>
+<p id="intro">서버 상태를 확인하는 중입니다.</p></div>
 <div class="bar" id="connect" hidden><code id="address"></code><button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg>주소 복사</button><p id="help" role="status"></p></div>
-</header>
-<div class="wrap">
 <div class="row" id="demo" hidden>
 <strong>데모 · 외부 호출 없음</strong><span id="result" role="status"></span>
-<a href="#logsPage">로그 보기</a><button id="replay" type="button">자동 전환 시험</button>
+<a href="#logsPage">로그 보기</a><button id="replay" class="primary" type="button">자동 전환 시험</button>
 </div>
-<h1 class="title" id="heading" tabindex="-1">QuectoLLM</h1>
-<p id="intro">서버 상태를 확인하는 중입니다.</p>
+</div>
 <p id="failure" class="warn" role="alert"></p>
 <section id="keyPage" hidden>
 <div>
@@ -234,10 +257,26 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <p id="copyResult" role="status"></p>
 </dialog>
 
+<div id="overview" hidden>
+<div id="summary"></div>
+<div id="activity">
+<div id="tape" aria-hidden="true"></div>
+<div class="row"><small>최근 100회 · 한 칸에 한 번의 시도</small><small>■ 성공　▨ 실패　→ 최신</small></div>
+</div>
+</div>
 <section id="plans" hidden>
-<div class="row"><strong id="count" role="status"></strong><a href="#models" id="signModels">전체 모델 보기 →</a></div>
+<div class="board">
+<div>
+<div class="row"><h2>공급자 및 한도<span id="count" role="status"></span></h2><a href="#models" id="signModels">전체 모델 →</a></div>
 <div id="providers"></div>
 <p id="setup" hidden>공급자 키를 설정한 뒤 서버를 다시 시작하세요. 키 없이 시험하려면 <code>./quectollm -demo</code>로 실행하세요.</p>
+</div>
+<div>
+<div class="row"><h2>최근 요청</h2><a href="#logsPage">전체 로그 →</a></div>
+<div id="feed"></div>
+<p id="idle">아직 라우팅 기록이 없습니다.</p>
+</div>
+</div>
 </section>
 <section id="models" hidden>
 <div class="sheet">
@@ -280,7 +319,6 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </div>
 </section>
 <section id="metrics" hidden>
-<div id="summary"></div>
 <div class="row"><h2>모델별 사용량</h2><small id="total">최근 100회 시도 기준</small></div>
 <div class="panel" tabindex="0" role="region" aria-label="모델별 사용량">
 <table aria-label="모델별 요청과 토큰, 지연 시간">
@@ -301,7 +339,6 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <p id="empty">기록을 불러오는 중입니다.</p>
 </div>
 </section>
-</div>
 </main>
 <script>
 const icon = document.createElement('link')
@@ -505,7 +542,7 @@ const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',
 const intros = {
   keyPage:'기기와 프로젝트별로 키를 발급하고 허용 모델과 요청 한도를 관리합니다.',
   models:'클라이언트에서 사용할 모델 ID와 지원하는 API 경로를 확인하세요.',
-  plans:'공급자별 잔여량과 다음 갱신 시각을 현지 시간으로 표시합니다.',
+  plans:'최근 100회 시도 기준 · 갱신 시각은 현지 시간',
   metrics:'최근 100회 라우팅 시도의 모델별 토큰 사용량과 응답 시간입니다.',
   logsPage:'자동 전환을 포함한 최근 100회 시도를 현지 시간으로 표시합니다.',
   connections:'외부 기기는 전용 API 포트에 연결하세요. 관리 포트는 이 기기에서만 사용합니다.'
@@ -514,7 +551,7 @@ let canManage=false,ready=false,modelList=[]
 const links=[...document.querySelectorAll('nav a')]
 function navigate(){
   if (!ready) return
-  const link=links.find(a=>!a.hidden && a.hash===location.hash) || links.find(a=>a.hash===(canManage?'#keyPage':'#plans'))
+  const link=links.find(a=>!a.hidden && a.hash===location.hash) || links.find(a=>a.hash==='#plans')
   for(const a of links){
     el(a.hash.slice(1)).hidden=a!==link
     if (a===link) a.setAttribute('aria-current','page')
@@ -522,8 +559,11 @@ function navigate(){
   }
   const id=link.hash.slice(1)
   document.title=link.textContent+' · QuectoLLM'
-  el('heading').replaceChildren(link.querySelector('svg').cloneNode(true),link.textContent)
-  el('crumb').textContent=link.textContent
+  el('heading').textContent=link.textContent
+  el('overview').hidden=id!=='plans' && id!=='metrics'
+  el('overview').classList.toggle('pulse',id==='plans')
+  el('activity').hidden=id!=='plans'
+  if (location.hash) link.scrollIntoView({block:'nearest',inline:'nearest'})
   el('intro').textContent=intros[id]
   if(id==='keyPage') runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
   if(id==='connections') runAdmin(el('netStatus'),el('networkForm'),async ()=>{
@@ -538,12 +578,13 @@ function renderProviders({providers=[],quotas,demo,free_only}){
   canManage=localAdmin && demo===false
   for(const a of document.querySelectorAll('[data-admin]')) a.hidden=!canManage
   el('demo').hidden=!demo
+  el('idle').textContent=demo?'자동 전환 시험을 누르면 요청이 어느 공급자를 거쳤는지 볼 수 있어요.':'첫 요청을 보내면 여기에 라우팅 기록이 표시됩니다.'
   el('sign').textContent=demo?'DEMO':free_only?'FREE':'LOCAL'
   el('connect').hidden=!!demo
   el('policy').textContent=free_only?'무료 모델만 허용 중':''
   el('quality').hidden=el('auto').hidden=!!free_only
   const active=providers.filter(p=>p.enabled).length
-  el('count').textContent='활성 공급자 '+active+' / '+providers.length
+  el('count').textContent=active+' / '+providers.length+' 활성'
   el('setup').hidden=demo || active>0
   const list=el('providers')
   list.replaceChildren()
@@ -692,7 +733,27 @@ function summarize(events) {
   }
   return [...groups.values()].sort((a,b)=>b.count-a.count)
 }
+function renderActivity() {
+  const tape=el('tape'), feed=el('feed')
+  if (!tape.childElementCount) for(let i=0;i<100;i++) add(tape,'i','')
+  feed.replaceChildren()
+  el('idle').hidden=recent.length>0
+  for(let i=0;i<100;i++){
+    const e=recent[i+recent.length-100]
+    tape.children[i].className=!e?'':e.status>=200 && e.status<300?'hit':'miss'
+  }
+  for(const e of recent.slice(-6).reverse()){
+    const item=add(feed,'div','')
+    const top=add(item,'div','','row')
+    add(top,'code',e.model).title=e.model
+    add(top,'strong',e.status || '연결 실패',e.status>=200 && e.status<300?'tag ok':'tag warn')
+    const meta=add(item,'div','','row')
+    add(meta,'small',names.get(e.provider) || e.provider)
+    add(meta,'small',clock.format(new Date(e.time))+' · '+e.ms+' ms','number')
+  }
+}
 function renderStats() {
+  renderActivity()
   renderSummary()
   const stats = el('stats')
   stats.replaceChildren()
