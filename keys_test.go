@@ -94,7 +94,11 @@ func TestKeyLifecycle(t *testing.T) {
 }
 
 func TestKeyLimitConcurrent(t *testing.T) {
-	s, _ := openKeys("")
+	path := filepath.Join(t.TempDir(), "private", "keys.json")
+	s, err := openKeys(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	s.register(mux)
 	secret := createTestKey(t, mux, `{"name":"dev","rpm":0,"limit":3}`)
@@ -113,6 +117,13 @@ func TestKeyLimitConcurrent(t *testing.T) {
 	if accepted.Load() != 3 {
 		t.Fatal("limit bypassed")
 	}
+	reloaded, err := openKeys(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, status := reloaded.authorize(secret, false); status != 200 || k.Requests != 3 {
+		t.Fatal("batch usage not persisted")
+	}
 }
 
 func TestKeyWriteFailure(t *testing.T) {
@@ -127,9 +138,15 @@ func TestKeyWriteFailure(t *testing.T) {
 	if err := os.Rename(filepath.Dir(path), filepath.Dir(path)+"-moved"); err != nil {
 		t.Fatal(err)
 	}
-	if _, status := s.authorize(secret, true); status != 503 {
-		t.Fatal(status)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			if _, status := s.authorize(secret, true); status != 503 {
+				t.Error(status)
+			}
+		})
 	}
+	wg.Wait()
 	if k, status := s.authorize(secret, false); status != 200 || k.Requests != 0 {
 		t.Fatal("failed write changed counter")
 	}

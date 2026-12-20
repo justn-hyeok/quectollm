@@ -60,7 +60,17 @@ func (k virtualKey) valid() bool {
 	return true
 }
 
+type keyCharge struct {
+	hash   string
+	key    virtualKey
+	status int
+}
+
 type keyStore struct {
+	queueMu sync.Mutex
+	pending []*keyCharge
+	done    chan struct{}
+
 	mu   sync.Mutex
 	path string
 	keys map[string]virtualKey // SHA-256 digest to metadata
@@ -154,15 +164,68 @@ func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
 	if !strings.HasPrefix(secret, virtualPrefix) {
 		return virtualKey{}, 401
 	}
+	hash := keyDigest(secret)
+	if !charge || s.path == "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.checkKey(hash, charge, time.Now().Unix()/60)
+	}
+
+	// The first arrival during a write leads the next batch, with no timer or background worker.
+	q := &keyCharge{hash: hash}
+	s.queueMu.Lock()
+	leader := len(s.pending) == 0
+	if leader {
+		s.done = make(chan struct{})
+	}
+	done := s.done
+	s.pending = append(s.pending, q)
+	s.queueMu.Unlock()
+	if leader {
+		s.commitCharges()
+		close(done)
+	} else {
+		<-done
+	}
+	return q.key, q.status
+}
+
+func (s *keyStore) commitCharges() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	hash := keyDigest(secret)
+	s.queueMu.Lock()
+	batch := s.pending
+	s.pending = nil
+	s.queueMu.Unlock()
+
+	minute := time.Now().Unix() / 60
+	before := make(map[string]virtualKey)
+	for _, q := range batch {
+		old := s.keys[q.hash]
+		q.key, q.status = s.checkKey(q.hash, true, minute)
+		if _, saved := before[q.hash]; q.status == 200 && !saved {
+			before[q.hash] = old
+		}
+	}
+	if len(before) > 0 && s.write() != nil {
+		for hash, k := range before {
+			s.keys[hash] = k
+		}
+		for _, q := range batch {
+			if _, changed := before[q.hash]; changed {
+				q.key, q.status = virtualKey{}, 503
+			}
+		}
+	}
+}
+
+// Caller holds mu. A disk-backed charge stays private until the batch commits.
+func (s *keyStore) checkKey(hash string, charge bool, minute int64) (virtualKey, int) {
 	k, ok := s.keys[hash]
 	if !ok || k.Paused {
 		return virtualKey{}, 401
 	}
 	if charge {
-		minute := time.Now().Unix() / 60
 		if k.minute != minute {
 			k.minute, k.count = minute, 0
 		}
@@ -171,9 +234,7 @@ func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
 		}
 		k.count++
 		k.Requests++
-		if s.save(hash, k) != nil {
-			return virtualKey{}, 503
-		}
+		s.keys[hash] = k
 	}
 	return k, 200
 }
