@@ -426,6 +426,7 @@ async function admin(path, method='GET', body) {
   if (path==='keys' && method==='POST' && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
   if (!res.ok && path.startsWith('setup/')) {
     if(res.status===410) return {expired:true}
+    if(res.status===502 && path==='setup/import') throw Error((await res.text()).trim()+' · 저장하지 않았습니다')
     if(res.status===409 && path==='setup/import') throw Error('키체인 저장 실패 · 기존 항목이 있거나 접근이 거부되었습니다. 맥 로그인 세션에서 실행 중인지 확인하세요')
     throw Error(({400:'연결할 공급자를 다시 선택하세요',403:'승인 상태와 공급자를 확인하세요',409:'다른 설정이 진행 중입니다. 기존 창에서 중단하거나 만료 후 다시 시도하세요',422:'가져오기가 취소되었거나 클립보드에 유효한 키가 없습니다',502:'인증 확인 실패 · 키와 네트워크를 확인하세요. 저장하지 않았습니다'})[res.status] || '설정 서버에 연결할 수 없습니다')
   }

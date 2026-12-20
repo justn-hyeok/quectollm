@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"io"
+
 	"net/http"
 	"os"
 	"slices"
@@ -20,7 +20,7 @@ type setupService struct {
 	busy      bool
 	reload    func()
 	clipboard func(source) (string, func())
-	verify    func(source, string) bool
+	verify    func(source, string) string
 	save      func(string, string) bool
 }
 
@@ -128,14 +128,14 @@ func (s *setupService) admin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Unlock()
-		ok := s.verify(spec, key)
+		problem := s.verify(spec, key)
 		s.mu.Lock()
 		if s.active() != p || r.Context().Err() != nil {
 			w.WriteHeader(410)
 			return
 		}
-		if !ok {
-			w.WriteHeader(502)
+		if problem != "" {
+			http.Error(w, problem, 502)
 			return
 		}
 		if s.current.credential(spec) != "" || !s.save(spec.id, key) {
@@ -219,21 +219,32 @@ func (s *setupService) agent(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func verifyProvider(spec source, key string) bool {
-	if spec.id != "openrouter" {
-		return len(readQuota(spec.id, key)) > 0
+func verifyProvider(spec source, key string) string {
+	url := spec.quotaURL
+	if spec.id == "openrouter" {
+		url = openRouterBase + "/key"
 	}
-	req, err := http.NewRequest("GET", openRouterBase+"/key", nil)
-	if err != nil {
-		return false
+	data, problem := accountInfo(url, key)
+	if problem != "" {
+		return problem
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	client := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
+	if spec.id == "openrouter" {
+		var body struct{ Data struct{ Label string } }
+		if json.Unmarshal(data, &body) == nil && body.Data.Label != "" {
+			return ""
+		}
+	} else if spec.id == "command" {
+		// The authenticated credits endpoint also serves plans without usage windows.
+		var body map[string]json.RawMessage
+		if json.Unmarshal(data, &body) == nil && body["error"] == nil {
+			for _, field := range []string{"windowLimits", "credits", "balance", "remainingCredits", "totalCredits"} {
+				if body[field] != nil {
+					return ""
+				}
+			}
+		}
+	} else if len(parseQuota(spec.id, data)) > 0 {
+		return ""
 	}
-	defer resp.Body.Close()
-	var body struct{ Data struct{ Label string } }
-	return resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body) == nil && body.Data.Label != ""
+	return "공급자 응답 형식 확인 필요"
 }

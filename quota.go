@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -14,36 +15,40 @@ type quota struct {
 }
 
 func readQuota(id, key string) []quota {
-	if key == "" {
+	data, problem := accountInfo(sourceFor(id).quotaURL, key)
+	if problem != "" {
 		return nil
 	}
-	url := sourceFor(id).quotaURL
-	if url == "" {
-		return nil
+	return parseQuota(id, data)
+}
+
+func accountInfo(url, key string) ([]byte, string) {
+	if url == "" || key == "" {
+		return nil, "인증 정보 없음"
 	}
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return nil
+		return nil, "공급자 연결 실패"
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	client := http.Client{
-		Timeout:       4 * time.Second,
+		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil
+		return nil, "공급자 연결 실패"
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, fmt.Sprintf("공급자 응답 HTTP %d", resp.StatusCode)
 	}
 	const limit = 256 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(data) > limit {
-		return nil
+		return nil, "공급자 연결 실패"
 	}
-	return parseQuota(id, data)
+	return data, ""
 }
 
 func parseQuota(id string, data []byte) []quota {

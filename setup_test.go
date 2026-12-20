@@ -27,7 +27,12 @@ func TestSetup(t *testing.T) {
 	svc := &setupService{current: &c, clipboard: func(source) (string, func()) {
 		reads++
 		return clipboard, func() { clears++ }
-	}, verify: func(spec source, k string) bool { return valid && k == clipboard }, save: func(id, k string) bool { saves++; return k == clipboard }}
+	}, verify: func(spec source, k string) string {
+		if valid && k == clipboard {
+			return ""
+		}
+		return "failed"
+	}, save: func(id, k string) bool { saves++; return k == clipboard }}
 	keys, _ := openKeys("")
 	h := c.routes(adminSecret, remoteOptions{keys: keys, setup: svc})
 	var device, control string
@@ -124,7 +129,7 @@ func TestSetup(t *testing.T) {
 	c.saved.Clear()
 	claim(start())
 	act("approve", "", 200)
-	svc.verify = func(source, string) bool { act("cancel", "", 200); return true }
+	svc.verify = func(source, string) string { act("cancel", "", 200); return "" }
 	act("import", "go", 410)
 	if saves != 2 || clears != 2 {
 		t.Fatal("revocation ignored")
@@ -166,9 +171,22 @@ func TestVerifyProvider(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: http.Header{"Location": {"https://example.invalid/"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
 			})
-			if verifyProvider(spec, key) != (status == 200) {
+			if (verifyProvider(spec, key) == "") != (status == 200) {
 				t.Errorf("verification %s status %d", spec.id, status)
 			}
+		}
+	}
+}
+
+func TestCommandNoWindows(t *testing.T) {
+	old := http.DefaultTransport
+	defer func() { http.DefaultTransport = old }()
+	for body, valid := range map[string]bool{`{"windowLimits":{},"credits":0}`: true, `{"error":"denied","credits":0}`: false, `{}`: false, `<html>`: false} {
+		http.DefaultTransport = setupTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		if (verifyProvider(sourceFor("command"), rand.Text()) == "") != valid {
+			t.Fatal("unexpected validation result")
 		}
 	}
 }
