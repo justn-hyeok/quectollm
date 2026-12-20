@@ -89,7 +89,8 @@ article .tag.ok{background:none;color:var(--secondary)}
 article p{font-size:12px}
 .quota strong,#sign,#stream,#logs td:first-child{font:12px var(--mono)}
 input::placeholder{color:var(--muted)}
-article a{align-self:flex-start;margin-top:auto;padding-top:8px}
+article .service{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+article>a{align-self:flex-start;margin-top:auto;padding-top:8px}
 .quota{font-size:13px}
 .quota strong.ok{color:var(--ink)}
 .quota small{font-size:12px}
@@ -684,6 +685,12 @@ el('saveNetwork').onclick = () => {
 }
 const clock = new Intl.DateTimeFormat('ko-KR',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'})
 const names = new Map()
+const statusPages = {
+  command:'https://status.commandcode.ai/',
+  go:'https://status.opencode.ai/',
+  openrouter:'https://status.openrouter.ai/',
+  synthetic:'https://status.synthetic.new/'
+}
 const dateTime = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const intros = {
   keyPage:'기기별 키, 허용 모델, 요청 한도 관리',
@@ -745,7 +752,15 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured}){
     select.add(new Option(p.name,p.id))
     const card=add(list,'article','')
     const head=add(card,'div','','row')
-    add(head,'h3',p.name)
+    const service=add(head,'div','','service')
+    add(service,'h3',p.name)
+    if(statusPages[p.id]){
+      const link=add(service,'a','서비스 상태 ↗')
+      link.href=statusPages[p.id]
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      link.setAttribute('aria-label',p.name+' 서비스 상태 (새 탭)')
+    }
     add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
     const models=p.models||[]
     for(const m of models) modelList.push({...m,provider:p.id})
