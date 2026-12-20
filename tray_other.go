@@ -4,4 +4,5 @@ package main
 
 import "log"
 
-func menu(string) { log.Fatal("tray requires macOS with cgo") }
+func localSetup(*catalogStore) *setupService { return nil }
+func menu(string)                            { log.Fatal("tray requires macOS with cgo") }

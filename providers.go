@@ -9,21 +9,21 @@ import (
 )
 
 type source struct {
-	id, name, env, alias                     string
+	id, name, env, alias, portal             string
 	base, modelsBase, messagesBase, quotaURL string
 	sessionHeader, userAgent, warning        string
 	keepPaid                                 bool
 }
 
 var sources = [...]source{
-	{id: "command", name: "Command Code GOAT", env: "COMMAND_CODE_API_KEY", alias: "CMD_API_KEY",
+	{id: "command", name: "Command Code GOAT", portal: "https://commandcode.ai/docs/provider", env: "COMMAND_CODE_API_KEY", alias: "CMD_API_KEY",
 		base: commandBase, quotaURL: "https://api.commandcode.ai/alpha/billing/credits",
 		sessionHeader: "CommandCode-Session-Id", keepPaid: true},
-	{id: "go", name: "OpenCode Go", env: "OPENCODE_GO_API_KEY",
+	{id: "go", name: "OpenCode Go", portal: "https://opencode.ai/docs/go/", env: "OPENCODE_GO_API_KEY",
 		base: goBase + "/openai/v1", modelsBase: goBase + "/v1", messagesBase: goBase + "/anthropic/v1",
 		quotaURL: goBase + "/v1/usage", sessionHeader: "X-OpenCode-Session", userAgent: "QuectoLLM", keepPaid: true},
-	{id: "openrouter", name: "OpenRouter", env: "OPENROUTER_API_KEY", base: openRouterBase},
-	{id: "synthetic", name: "Synthetic Go", env: "SYNTHETIC_API_KEY", warning: " · 초과 사용 시 추가 과금 가능",
+	{id: "openrouter", name: "OpenRouter", portal: "https://openrouter.ai/settings/keys", env: "OPENROUTER_API_KEY", base: openRouterBase},
+	{id: "synthetic", name: "Synthetic Go", portal: "https://synthetic.new/settings/api-keys", env: "SYNTHETIC_API_KEY", warning: " · 초과 사용 시 추가 과금 가능",
 		base: syntheticBase, messagesBase: "https://api.synthetic.new/anthropic/v1", quotaURL: "https://api.synthetic.new/v2/quotas"},
 }
 

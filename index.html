@@ -194,6 +194,14 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 #models .toolbar select{width:100%}
 }
 @media(max-width:460px){#demo span{flex-basis:100%}.pair{grid-template-columns:1fr}.toolbar button:last-child{margin-left:0}#connect{width:100%;justify-content:space-between}#address{max-width:65%}}
+#pairForm{display:grid;gap:16px}
+#pairOptions{display:grid;gap:8px}
+#pairOptions label,#pairOptions .row{padding:12px;background:var(--wash);border-radius:8px}
+#pairOptions a{color:var(--accent)}
+#pairNumber{font:500 28px var(--mono);letter-spacing:4px}
+#pairPrompt{white-space:pre-wrap;max-height:180px;overflow:auto}
+#pairActions{justify-content:flex-end}
+@media(max-width:560px){#connect{width:100%}#pairOpen{margin-left:auto}}
 </style>
 </head>
 <body>
@@ -223,13 +231,30 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <div class="pageHead">
 <div><h1 class="title" id="heading" tabindex="-1">QuectoLLM</h1>
 <p id="intro">서버 상태를 확인하는 중입니다.</p></div>
-<div class="bar" id="connect" hidden><code id="address"></code><button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg>주소 복사</button><p id="help" role="status"></p></div>
+<div class="bar" id="connect" hidden><code id="address"></code><button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M9 9h12v12H9zM15 6V3H3v12h3"/></svg>주소 복사</button><button class="primary" id="pairOpen" hidden>AI로 설정</button><p id="help" role="status"></p></div>
 <div class="row" id="demo" hidden>
 <strong>데모 · 외부 호출 없음</strong><span id="result" role="status"></span>
 <a href="#logsPage">로그 보기</a><button id="replay" class="primary" type="button">자동 전환 시험</button>
 </div>
 </div>
 <p id="failure" class="warn" role="alert"></p>
+<dialog id="pairDialog" aria-labelledby="pairTitle">
+<fieldset id="pairForm">
+<h2 id="pairTitle">AI로 공급자 연결</h2>
+<p id="pairHint"></p>
+<div id="pairOptions"></div>
+<code id="pairPrompt" hidden></code>
+<strong id="pairNumber" hidden></strong>
+<small id="pairTime"></small>
+<p id="pairError" class="warn" role="alert"></p>
+<div class="row" id="pairActions">
+<button id="pairClose">닫기</button>
+<button class="primary" id="pairStart">프롬프트 만들기</button>
+<button class="primary" id="pairCopy" hidden>프롬프트 복사</button>
+<button class="primary" id="pairApprove" hidden>번호 확인 및 승인</button>
+</div>
+</fieldset>
+</dialog>
 <section id="keyPage" hidden>
 <div>
 <div class="toolbar">
@@ -399,9 +424,104 @@ async function admin(path, method='GET', body) {
     body:JSON.stringify(body)
   })
   if (path==='keys' && method==='POST' && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
+  if (!res.ok && path.startsWith('setup/')) {
+    if(res.status===410) return {expired:true}
+    if(res.status===409 && path==='setup/import') throw Error('키체인 저장 실패 · 기존 항목이 있거나 접근이 거부되었습니다. 맥 로그인 세션에서 실행 중인지 확인하세요')
+    throw Error(({400:'연결할 공급자를 다시 선택하세요',403:'승인 상태와 공급자를 확인하세요',409:'다른 설정이 진행 중입니다. 기존 창에서 중단하거나 만료 후 다시 시도하세요',422:'가져오기가 취소되었거나 클립보드에 유효한 키가 없습니다',502:'인증 확인 실패 · 키와 네트워크를 확인하세요. 저장하지 않았습니다'})[res.status] || '설정 서버에 연결할 수 없습니다')
+  }
   if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '키 요청 실패 · HTTP '+res.status)
   if (method==='GET' || method==='POST') return res.json()
 }
+let configuredIds=new Set(), control='', pollPair
+const pairingDialog=el('pairDialog')
+function showPair(session,notice){
+  const options=el('pairOptions')
+  options.replaceChildren()
+  el('pairStart').hidden=!!session || !!notice
+  el('pairApprove').hidden=!session?.match || session.approved
+  el('pairCopy').hidden=el('pairPrompt').hidden=!session?.prompt
+  el('pairPrompt').textContent=session?.prompt || ''
+  el('pairNumber').hidden=el('pairApprove').hidden
+  el('pairNumber').textContent=session?.match || ''
+  el('pairTime').textContent=session?'만료 시각 '+clock.format(new Date(session.expires)):''
+  el('pairClose').textContent=session?'설정 중단':'닫기'
+  const hint=el('pairHint')
+  if(!session){
+    control=''
+    if(notice){hint.textContent=notice;return}
+    hint.textContent='이 맥에서 사용할 공급자를 선택하세요. 기존 키는 유지됩니다.'
+    for(const [id,name] of names){
+      const label=add(options,'label','')
+      const input=add(label,'input','')
+      input.type='checkbox'
+      input.value=id
+      input.disabled=configuredIds.has(id)
+      input.onchange=()=>el('pairStart').disabled=!options.querySelector(':checked')
+      label.append(name+(input.disabled?' · 등록됨':''))
+    }
+    el('pairStart').disabled=true
+  } else if(session.approved){
+    hint.textContent='공식 사이트에서 키를 복사한 뒤 해당 공급자의 가져오기를 누르세요. 이 맥에서 확인 후 검증하고 키체인에 저장합니다. 키는 채팅에 붙여넣지 마세요.'
+    for(const id of session.providers){
+      const row=add(options,'div','','row')
+      const link=add(row,'a',names.get(id)+' ↗')
+      link.href=session.links[id]
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      add(row,'button','가져오기').onclick=()=>pairAction('import',{provider:id})
+    }
+  } else if(session.match){
+    hint.textContent='내가 실행한 AI 도우미가 알려준 번호와 일치할 때만 승인하세요. 선택한 공급자의 연결 진행 상태가 15분간 공유됩니다.'
+    add(options,'p',session.providers.map(id=>names.get(id)).join(' · '))
+  } else {
+    hint.textContent='프롬프트를 복사해 이 맥의 로컬 에이전트에 붙여넣으세요. 일회용 코드는 5분 동안 유효합니다.'
+    el('pairCopy').textContent='프롬프트 복사'
+  }
+}
+async function pairAction(action,body={}){
+  clearTimeout(pollPair)
+  const form=el('pairForm')
+  const error=el('pairError')
+  const status=action==='status'
+  const owner=control
+  if(!status){form.disabled=true;error.textContent=action==='import'?'맥에서 확인 후 검증 중…':''}
+  try {
+    let session=await admin('setup/'+action,'POST',{control,...body})
+    if(status && (owner!==control || form.disabled))return
+    if(action==='start'){control=session.control;session=session.session}
+    if(!session || session.expired || action==='cancel'){
+      error.textContent=''
+      showPair(null,!session && action==='import'?'선택한 키를 모두 검증하고 저장했습니다. 설정 권한이 폐기되었습니다.':action==='cancel'?'설정을 중단했습니다. 이미 저장한 키는 유지됩니다.':'세션이 만료되었거나 종료되었습니다.')
+      return
+    }
+    if(!status || (session.match && el('pairPrompt').textContent)){
+      error.textContent=''
+      showPair(session)
+    }
+  } catch(e){error.textContent=e.message}
+  finally{
+    if(!status)form.disabled=false
+    clearTimeout(pollPair)
+    if(control && !form.disabled)pollPair=setTimeout(()=>pairAction('status'),2000)
+    if(action==='import')refresh()
+  }
+}
+el('pairOpen').onclick=()=>{
+  el('pairError').textContent=''
+  showPair(null)
+  pairingDialog.showModal()
+}
+el('pairStart').onclick=()=>pairAction('start',{providers:[...el('pairOptions').querySelectorAll(':checked')].map(e=>e.value)})
+el('pairCopy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(el('pairPrompt').textContent);el('pairCopy').textContent='복사됨'}
+  catch{el('pairError').textContent='위 프롬프트를 직접 복사하세요'}
+}
+el('pairApprove').onclick=()=>pairAction('approve')
+el('pairClose').onclick=()=>control?pairAction('cancel'):pairingDialog.close()
+pairingDialog.oncancel=e=>{if(control || el('pairForm').disabled){e.preventDefault();el('pairClose').click()}}
+window.addEventListener('pagehide',()=>{
+  if(control)fetch('/admin/setup/cancel',{method:'POST',keepalive:true,headers:{'X-Quecto-Admin':'1','Content-Type':'application/json'},body:JSON.stringify({control})})
+})
 async function runAdmin(status, button, action) {
   button.disabled = true
   status.textContent = '처리 중…'
@@ -599,7 +719,9 @@ function navigate(){
   if(location.hash) el('heading').focus({preventScroll:true})
 }
 window.addEventListener('hashchange',navigate)
-function renderProviders({providers=[],quotas,demo,free_only}){
+function renderProviders({providers=[],quotas,demo,free_only,setup,configured}){
+  configuredIds=new Set(configured || [])
+  el('pairOpen').hidden=!setup
   canManage=localAdmin && demo===false
   for(const a of document.querySelectorAll('[data-admin]')) a.hidden=!canManage
   el('demo').hidden=!demo
@@ -610,7 +732,7 @@ function renderProviders({providers=[],quotas,demo,free_only}){
   el('quality').hidden=el('auto').hidden=!!free_only
   const active=providers.filter(p=>p.enabled).length
   el('count').textContent=active+' / '+providers.length+' 활성'
-  el('setup').hidden=demo || active>0
+  el('setup').hidden=demo || active>0 || setup
   const list=el('providers')
   list.replaceChildren()
   names.clear()

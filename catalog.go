@@ -34,7 +34,25 @@ type catalog struct {
 	targets        []Target
 }
 
-type catalogStore struct{ atomic.Pointer[catalog] }
+type catalogStore struct {
+	atomic.Pointer[catalog]
+	refreshMu sync.Mutex
+	saved     sync.Map // provider ID -> key loaded from the local Keychain
+}
+
+func (current *catalogStore) credential(spec source) string {
+	if key := os.Getenv(spec.env); key != "" {
+		return key
+	}
+	if spec.alias != "" {
+		if key := os.Getenv(spec.alias); key != "" {
+			return key
+		}
+	}
+	key, _ := current.saved.Load(spec.id)
+	value, _ := key.(string)
+	return value
+}
 
 func fetch(url string) ([]model, error) {
 	client := http.Client{Timeout: 6 * time.Second}
@@ -59,6 +77,8 @@ func newCatalog() *catalog {
 }
 
 func (current *catalogStore) refresh(freeOnly bool) {
+	current.refreshMu.Lock()
+	defer current.refreshMu.Unlock()
 	c := newCatalog()
 	c.freeOnly = freeOnly
 	var wg sync.WaitGroup
@@ -66,10 +86,7 @@ func (current *catalogStore) refresh(freeOnly bool) {
 	for i := range c.providers {
 		p := &c.providers[i]
 		spec := sources[i]
-		key := os.Getenv(spec.env)
-		if spec.alias != "" && key == "" {
-			key = os.Getenv(spec.alias)
-		}
+		key := current.credential(spec)
 		if key == "" {
 			continue
 		}

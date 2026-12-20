@@ -80,6 +80,7 @@ func (j *journal) stream(w http.ResponseWriter, r *http.Request) {
 
 type remoteOptions struct {
 	headless         bool
+	setup            *setupService
 	keys             *keyStore
 	port             int
 	lanIP, cert, key string
@@ -98,7 +99,15 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		events := append([]event{}, j.history...)
 		j.Unlock()
 		c := current.Load()
-		json.NewEncoder(w).Encode(map[string]any{"providers": c.providers, "events": events, "quotas": c.quotas, "free_only": c.freeOnly, "demo": c.demo})
+		var configured []string
+		if opts.setup != nil {
+			for _, spec := range sources {
+				if current.credential(spec) != "" {
+					configured = append(configured, spec.id)
+				}
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"configured": configured, "providers": c.providers, "events": events, "quotas": c.quotas, "free_only": c.freeOnly, "demo": c.demo, "setup": opts.setup != nil})
 	})
 	api := http.NewServeMux()
 	api.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +149,9 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		remote = remoteAPI(opts.keys, api)
 		n := newNetwork(remote, opts.port, opts.lanIP, opts.cert, opts.key)
 		admin := http.NewServeMux()
+		if opts.setup != nil {
+			opts.setup.register(admin)
+		}
 		opts.keys.register(admin)
 		n.register(admin)
 		mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
@@ -151,10 +163,16 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 			admin.ServeHTTP(w, r)
 		})
 	}
-	return localAccess(secret, mux, remote)
+	return localAccess(secret, mux, remote, opts.setup)
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		if err := setupClient(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	addr := flag.String("listen", "127.0.0.1:8787", "listen address")
 	tray := flag.Bool("tray", false, "macOS menu bar")
 	demo := flag.Bool("demo", false, "offline dashboard and fallback simulation")
@@ -206,6 +224,9 @@ func main() {
 		}
 	}
 	var current catalogStore
+	if loopback && *tray && !*demo {
+		opts.setup = localSetup(&current)
+	}
 	if *demo {
 		current.Store(demoCatalog())
 	} else {

@@ -61,8 +61,12 @@ func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
 	}))
 }
 
-func localAccess(secret string, local, virtual http.Handler) http.Handler {
+func localAccess(secret string, local, virtual http.Handler, setup *setupService) http.Handler {
 	protected := http.NewCrossOriginProtection().Handler(local)
+	var agent http.Handler
+	if setup != nil {
+		agent = http.NewCrossOriginProtection().Handler(http.HandlerFunc(setup.agent))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -86,7 +90,11 @@ func localAccess(secret string, local, virtual http.Handler) http.Handler {
 			virtual.ServeHTTP(w, r)
 			return
 		}
-		if !validOwner(secret, r) {
+		if agent != nil && strings.HasPrefix(r.URL.Path, "/setup/") {
+			agent.ServeHTTP(w, r)
+			return
+		}
+		if r.Header.Get("X-Quecto-Device") != "" || !validOwner(secret, r) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="QuectoLLM"`)
 			http.Error(w, "authentication required", 401)
 			return
