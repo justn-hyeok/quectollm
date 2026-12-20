@@ -74,7 +74,7 @@ func backoff(status int, retry string) time.Duration {
 	switch status {
 	case 400:
 		return 0 // Request-specific, keep the model available for other prompts.
-	case 401, 403:
+	case 401, 402, 403:
 		return 5 * time.Minute
 	case 429:
 		if seconds, err := strconv.ParseInt(retry, 10, 32); err == nil && seconds >= 0 {
@@ -137,25 +137,26 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 			}
 			return a.Tier - b.Tier
 		})
-		if (model == "auto" || model == "quality") && slices.ContainsFunc(list, func(t Target) bool { return strings.HasPrefix(t.Provider, "plan-") && t.accepts(model, path) }) {
-			// Keep all free routes ahead of the first paid attempt per provider.
-			seen := map[string]bool{}
-			first := make([]Target, 0, len(list))
-			rest := make([]Target, 0, len(list))
-			for _, t := range list {
-				if !t.accepts(model, path) {
-					continue
+		if model == "auto" || model == "quality" {
+			// Give each provider a turn within a tier before trying its other models.
+			for start := 0; start < len(list); {
+				end := start + 1
+				for end < len(list) && list[end].Tier == list[start].Tier {
+					end++
 				}
-				if seen[t.Provider] {
-					rest = append(rest, t)
-					continue
-				}
-				if t.Tier > 0 {
+				seen := map[string]bool{}
+				first, rest := []Target{}, []Target{}
+				for _, t := range list[start:end] {
+					if !t.accepts(model, path) || seen[t.Provider] {
+						rest = append(rest, t)
+						continue
+					}
 					seen[t.Provider] = true
+					first = append(first, t)
 				}
-				first = append(first, t)
+				copy(list[start:end], append(first, rest...))
+				start = end
 			}
-			list = append(first, rest...)
 		}
 		session := ""
 		status := 503
@@ -272,7 +273,7 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 			if d > 0 {
 				until = time.Now().Add(d)
 				key := id
-				if status == 401 || status == 403 {
+				if status == 401 || status == 402 || status == 403 {
 					key = t.Provider
 					blocked[t.Provider] = true
 				}

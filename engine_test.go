@@ -86,7 +86,7 @@ func TestAutoUsesRemainingFreeRouteBeforeSubscription(t *testing.T) {
 	list := []Target{
 		{Provider: "command", Model: "first", Base: up.URL + "/first"},
 		{Provider: "command", Model: "second", Base: up.URL + "/second"},
-		{Provider: "plan-token", Model: "paid", Tier: 2, Base: up.URL + "/paid"},
+		{Provider: "synthetic", Model: "paid", Tier: 2, Base: up.URL + "/paid"},
 	}
 	h := NewEngine(func() []Target { return list }, nil)
 	w := httptest.NewRecorder()

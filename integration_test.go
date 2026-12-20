@@ -14,9 +14,6 @@ import (
 )
 
 func TestCatalogPolicy(t *testing.T) {
-	for _, p := range plans {
-		t.Setenv(p.poolEnv, "")
-	}
 	rows := []model{{ID: "stealth/crux-alpha:free", Supported: []string{"/chat/completions", "/unsupported"}}, {ID: "claude-test", Supported: []string{"/messages"}}}
 	p := provider{ID: "command"}
 	dynamic(&p, "", rows, cruxExpiry.Add(-time.Second))
@@ -28,24 +25,14 @@ func TestCatalogPolicy(t *testing.T) {
 	if len(p.Models) != 0 {
 		t.Fatal("expired promotion")
 	}
-	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "DASHSCOPE_API_KEY", "QUECTO_ALLOW_PAYG"} {
+	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "SYNTHETIC_API_KEY", "QUECTO_CHUTES_MODELS"} {
 		t.Setenv(name, "")
 	}
-	t.Setenv("ALIBABA_CODING_KEY", "dummy")
-	t.Setenv("ALIBABA_TOKEN_PLAN_KEY", "dummy")
+	t.Setenv("CHUTES_API_KEY", "dummy")
 	refresh()
-	if len(current.Load().targets) != 0 {
-		t.Fatal("subscription entered pool")
-	}
-	t.Setenv("DASHSCOPE_API_KEY", "dummy")
-	refresh()
-	if len(current.Load().targets) != 0 {
-		t.Fatal("payg without consent")
-	}
-	t.Setenv("QUECTO_ALLOW_PAYG", "1")
-	refresh()
-	if len(current.Load().targets) != 2 {
-		t.Fatal("expected two Alibaba general models")
+	c := current.Load()
+	if len(c.providers) != 5 || len(c.targets) != 0 {
+		t.Fatal("expected five providers and no implicit Chutes spending")
 	}
 }
 
@@ -79,16 +66,20 @@ func TestLiveCatalog(t *testing.T) {
 		t.Skip("public metadata only")
 	}
 	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
-	for _, id := range []string{"command", "go", "openrouter"} {
-		url := commandBase
-		if id == "go" {
-			url = goBase + "/v1"
-		} else if id == "openrouter" {
-			url = openRouterBase
-		}
+	for id, url := range map[string]string{
+		"command": commandBase, "go": goBase + "/v1", "openrouter": openRouterBase,
+		"synthetic": syntheticBase, "chutes": chutesBase,
+	} {
 		rows, err := fetch(url)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if id == "chutes" {
+			var ids []string
+			for _, m := range rows {
+				ids = append(ids, m.ID)
+			}
+			t.Setenv("QUECTO_CHUTES_MODELS", strings.Join(ids, ","))
 		}
 		p := provider{ID: id}
 		dynamic(&p, "", rows, time.Now())
@@ -100,6 +91,10 @@ func TestLiveCatalog(t *testing.T) {
 		if id == "openrouter" {
 			if counts[0] == 0 || counts[0] != len(p.Models) {
 				t.Fatal("expected only free OpenRouter models")
+			}
+		} else if id == "chutes" || id == "synthetic" {
+			if counts[2] == 0 || counts[2] != len(p.Models) {
+				t.Fatal("expected non-free models")
 			}
 		} else if counts[1] == 0 || counts[2] == 0 {
 			t.Fatal("missing routes")
@@ -166,7 +161,7 @@ func TestServer(t *testing.T) {
 }
 
 func TestFallbackCodes(t *testing.T) {
-	for _, code := range []int{400, 401, 403, 429, 502, 503} {
+	for _, code := range []int{400, 401, 402, 403, 429, 502, 503} {
 		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") == "Bearer first" {
 				w.WriteHeader(code)
@@ -186,31 +181,26 @@ func TestFallbackCodes(t *testing.T) {
 	}
 }
 
-func TestSubscriptionPool(t *testing.T) {
-	for _, env := range []string{"COMMAND_CODE_API_KEY", "CMD_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "DASHSCOPE_API_KEY"} {
-		t.Setenv(env, "")
-	}
-	for id, p := range plans {
-		t.Setenv(p.variable, "dummy-"+id)
-		t.Setenv(p.poolEnv, " "+p.model+","+p.model)
-	}
-	refresh()
-	list := current.Load().targets
-	if len(list) != 2 {
-		t.Fatal("expected two distinct subscriptions")
-	}
-	for _, target := range list {
-		id := strings.TrimPrefix(target.Provider, "plan-")
-		spec := plans[id]
-		if target.accepts("free", chat) || target.accepts("auto", "responses") != (id == "token") || target.endpoint(chat) != spec.openAI+"/"+chat || target.endpoint("messages") != spec.base+"/v1/messages" {
+func TestPassRouting(t *testing.T) {
+	t.Setenv("QUECTO_CHUTES_MODELS", " other, lab/model , image")
+	var list []Target
+	for _, id := range []string{"synthetic", "chutes"} {
+		p := provider{ID: id}
+		rows := []model{{ID: "lab/model", OutputModalities: []string{"text"}}, {ID: "image", OutputModalities: []string{"image"}}, {ID: "infinite:small", OutputModalities: []string{"text"}}}
+		dynamic(&p, "dummy-"+id, rows, time.Now())
+		if len(p.Models) != 1 || p.Models[0].accepts("free", chat) || !p.Models[0].accepts(id+"/lab/model", chat) || p.Models[0].accepts("auto", "responses") {
 			t.Fatal(id)
 		}
+		list = append(list, p.Models[0])
+	}
+	if list[0].endpoint("messages") != "https://api.synthetic.new/anthropic/v1/messages" || !list[0].accepts("auto", "messages") || list[0].endpoint(chat) != "https://api.synthetic.new/openai/v1/chat/completions" || list[1].endpoint(chat) != "https://llm.chutes.ai/v1/chat/completions" || list[1].accepts("auto", "messages") {
+		t.Fatal("wrong protocol")
 	}
 	for i := 0; i < 9; i++ {
 		extra := list[0]
 		extra.Model = fmt.Sprintf("low-%d", i)
-		extra.Tier = 1
-		list = append(list, extra)
+		extra.Tier = 2
+		list = append([]Target{extra}, list...)
 	}
 	var calls []string
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +210,7 @@ func TestSubscriptionPool(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer dummy-"+id {
 			t.Error("crossed credentials")
 		}
-		if id != "token" {
+		if id != "chutes" {
 			w.WriteHeader(429)
 			return
 		}
@@ -228,13 +218,13 @@ func TestSubscriptionPool(t *testing.T) {
 	}))
 	defer up.Close()
 	for i := range list {
-		list[i].Base = up.URL + "/" + strings.TrimPrefix(list[i].Provider, "plan-")
+		list[i].Base = up.URL + "/" + list[i].Provider
 	}
 	h := NewEngine(func() []Target { return list }, nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[]}`)))
 	up.Close()
-	if w.Code != 200 || strings.Join(calls, ",") != "/coding/chat/completions,/token/chat/completions" {
+	if w.Code != 200 || strings.Join(calls, ",") != "/synthetic/chat/completions,/chutes/chat/completions" {
 		t.Fatal(w.Code, calls)
 	}
 }

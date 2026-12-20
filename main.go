@@ -134,17 +134,11 @@ func routes(secret string) http.Handler {
 }
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "direct" {
-		if err := direct(os.Args[2]); err != nil {
-			log.Fatal(err)
-		}
-		return
-	}
 	addr := flag.String("listen", "127.0.0.1:8787", "listen address")
 	tray := flag.Bool("tray", false, "macOS menu bar")
 	flag.Parse()
 	if flag.NArg() != 0 {
-		log.Fatal("usage: quectollm [flags] | direct coding|token|chatgpt")
+		log.Fatal("usage: quectollm [flags]")
 	}
 	secret := os.Getenv("QUECTO_TOKEN")
 	ln, err := net.Listen("tcp", *addr)
