@@ -4,7 +4,7 @@
 
 ## 시작
 
-비밀 관리 도구로 현재 셸에 COMMAND_CODE_API_KEY 또는 OPENCODE_GO_API_KEY 하나를 주입한다. Command Code는 CMD_API_KEY도 읽는다. 키 값을 명령 인자나 파일에 적지 않는다.
+비밀 관리 도구로 현재 셸에 COMMAND_CODE_API_KEY, OPENCODE_GO_API_KEY, OPENROUTER_API_KEY 중 하나를 주입한다. Command Code는 CMD_API_KEY도 읽는다. 키 값을 명령 인자나 파일에 적지 않는다.
 
     go build -o quectollm .
     ./quectollm
@@ -28,8 +28,17 @@
 |---|---|---|
 | [Command Code GOAT](https://commandcode.ai/docs/provider) | COMMAND_CODE_API_KEY | Provider API의 supported_endpoints 적용 |
 | [OpenCode Go](https://opencode.ai/docs/go/) | OPENCODE_GO_API_KEY | 공개 목록의 모델별 api에 등록된 chat/completions, messages, responses만 사용한다. 지원 경로가 없는 모델은 제외한다. Console의 Use balance가 켜져 있으면 초과 과금 가능 |
+| [OpenRouter](https://openrouter.ai/models) | OPENROUTER_API_KEY | Chat Completions와 스트리밍. 기본값은 무료 모델만 사용 |
 | [Z.AI 일반 API](https://docs.z.ai/guides/overview/pricing) | ZAI_API_KEY | GLM-4.7-Flash, GLM-4.5-Flash |
 | Alibaba 일반 API | DASHSCOPE_API_KEY 및 QUECTO_ALLOW_PAYG=1 | 싱가포르 일반 API의 qwen-plus, qwen-max. 구독과 별도 과금 |
+
+### OpenRouter
+
+`OPENROUTER_API_KEY`를 설정하고 재시작한다. 대시보드에서 OpenRouter가 활성화됐는지 확인한다. `/v1/chat/completions`에 `"model":"openrouter/free"`를 보내면 OpenRouter가 무료 모델을 선택한다. 특정 모델은 `/v1/models`에 표시된 `openrouter/공급사/모델:free` 형식으로 지정한다.
+
+공개 목록에서 `:free` 또는 `openrouter/free`이면서 표시 가격이 모두 0인 텍스트 모델만 무료로 분류한다. 유료 모델을 추가하려면 `QUECTO_OPENROUTER_MODELS`에 OpenRouter 원본 모델 ID를 쉼표로 구분해 넣는다. 이때 `auto`와 `quality`에서 비용이 발생할 수 있다. 다른 모델이나 유료 기능을 호출할 수 있는 `models`, `plugins`, `preset` 필드가 있으면 OpenRouter를 건너뛴다. 무료 분류는 결제 한도를 보장하지 않는다.
+
+### 구독 도구 직접 실행
 
 [Z.AI Coding Plan](https://docs.z.ai/devpack/faq), [Alibaba Coding Plan](https://www.alibabacloud.com/help/en/model-studio/coding-plan), [Token Plan](https://www.alibabacloud.com/help/en/model-studio/token-plan-overview)은 기본적으로 꺼져 있다. 다음 명령은 실제 터미널에서 설치된 [Claude Code](https://www.alibabacloud.com/help/en/model-studio/claude-code)를 실행한다. direct 모드에서는 해당 도구에 구독 키를 전달한다. [Z.AI 설정](https://docs.z.ai/devpack/tool/claude)도 참고한다. 도구의 기존 설정이 충돌하면 사용 전 /status에서 대상 서비스와 모델을 확인한다.
 
@@ -56,7 +65,7 @@
 
 ## 구조와 한계
 
-- catalog.go가 공급자별 키와 허용 모델을 관리한다. Command Code와 Go의 공개 목록을 1분마다 교체한다. 조회가 실패하면 이전 유료 목록만 유지한다. Claude, Gemini, GPT 계열은 자동 풀에서 제외한다. 학습용으로 표시된 모델과 Contributor 모델은 QUECTO_ALLOW_TRAINING=1에서만 포함한다. 다른 모델도 제공자의 데이터 정책을 확인한다.
+- catalog.go가 공급자별 키와 허용 모델을 관리한다. Command Code, Go, OpenRouter의 공개 목록을 1분마다 갱신한다. 조회가 실패하면 Command Code와 Go만 이전 유료 목록을 유지한다. Claude, Gemini, GPT 계열은 자동 풀에서 제외한다. 학습용으로 표시된 모델과 Contributor 모델은 QUECTO_ALLOW_TRAINING=1에서만 포함한다. 다른 모델도 제공자의 데이터 정책을 확인한다.
 - engine.go가 호환 경로를 골라 최대 8회 시도한다. 400은 이번 요청만 건너뛴다. 401과 403은 공급자를 5분, 429는 해당 모델을 Retry-After 또는 1분, 일시적인 서버 오류는 해당 모델을 15초 쉰다. 응답을 전달하기 시작하면 재시도하지 않는다. 연결 실패 전 공급자가 처리한 요청은 중복 과금될 수 있다.
 - main.go가 로컬 API, 대시보드, SSE를 제공한다. 최근 100건의 모델명, 상태, 시간만 메모리에 보관한다. 사용량은 응답 오류로 판단한다. 실제 잔액과 한도는 각 콘솔에서 확인한다. free는 모델 분류이며 요금 변경을 막는 결제 한도가 아니다.
 - direct.go는 구독용 도구 실행을 HTTP 처리와 분리한다. 구독 전용 키를 일반 API 변수에 넣지 않는다.
@@ -71,4 +80,4 @@
     go test -race ./...
     QUECTO_TEST_PUBLIC=1 go test -count=1 -run TestLiveCatalog -v
 
-컨테이너는 헤드리스 라우터만 제공한다. 마지막 검사는 키 없이 공개 모델 목록 두 개만 조회한다.
+컨테이너는 헤드리스 라우터만 제공한다. 마지막 검사는 키 없이 공개 모델 목록 세 개만 조회한다.

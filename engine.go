@@ -170,6 +170,10 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 			if !t.accepts(model, path) || blocked[t.Provider] {
 				continue
 			}
+			// OpenRouter can override the selected route or add paid services.
+			if t.Provider == "openrouter" && (p["models"] != nil || p["plugins"] != nil || p["preset"] != nil) {
+				continue
+			}
 			matched = true
 			id := t.Provider + "/" + t.Model
 			mu.Lock()

@@ -28,7 +28,7 @@ func TestCatalogPolicy(t *testing.T) {
 	if len(p.Models) != 0 {
 		t.Fatal("expired promotion")
 	}
-	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY", "QUECTO_ALLOW_PAYG"} {
+	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY", "QUECTO_ALLOW_PAYG"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("ALIBABA_CODING_KEY", "dummy")
@@ -80,10 +80,13 @@ func TestLiveCatalog(t *testing.T) {
 	if os.Getenv("QUECTO_TEST_PUBLIC") != "1" {
 		t.Skip("public metadata only")
 	}
-	for _, id := range []string{"command", "go"} {
+	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
+	for _, id := range []string{"command", "go", "openrouter"} {
 		url := commandBase
 		if id == "go" {
 			url = goBase + "/v1"
+		} else if id == "openrouter" {
+			url = openRouterBase
 		}
 		rows, err := fetch(url)
 		if err != nil {
@@ -96,7 +99,11 @@ func TestLiveCatalog(t *testing.T) {
 			counts[m.Tier]++
 		}
 		t.Log(id, counts)
-		if counts[1] == 0 || counts[2] == 0 {
+		if id == "openrouter" {
+			if counts[0] == 0 || counts[0] != len(p.Models) {
+				t.Fatal("expected only free OpenRouter models")
+			}
+		} else if counts[1] == 0 || counts[2] == 0 {
 			t.Fatal("missing routes")
 		}
 	}
@@ -182,7 +189,7 @@ func TestFallbackCodes(t *testing.T) {
 }
 
 func TestSubscriptionPool(t *testing.T) {
-	for _, env := range []string{"COMMAND_CODE_API_KEY", "CMD_API_KEY", "OPENCODE_GO_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY"} {
+	for _, env := range []string{"COMMAND_CODE_API_KEY", "CMD_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY"} {
 		t.Setenv(env, "")
 	}
 	for id, p := range plans {
@@ -231,5 +238,52 @@ func TestSubscriptionPool(t *testing.T) {
 	up.Close()
 	if w.Code != 200 || strings.Join(calls, ",") != "/zai/chat/completions,/coding/chat/completions,/token/chat/completions" {
 		t.Fatal(w.Code, calls)
+	}
+}
+
+func TestOpenRouter(t *testing.T) {
+	var rows []model
+	err := json.Unmarshal([]byte(`[
+		{"id":"lab/a:free","architecture":{"output_modalities":["text"]},"pricing":{"prompt":"0","completion":"0"}},
+		{"id":"lab/b:free","architecture":{"output_modalities":["text"]},"pricing":{"prompt":"0","completion":"0","request":"1"}},
+		{"id":"lab/c:free","architecture":{"output_modalities":["text"]},"pricing":{"prompt":"0"}},
+		{"id":"lab/d:free","architecture":{"output_modalities":["image"]},"pricing":{"prompt":"0","completion":"0"}},
+		{"id":"lab/paid","architecture":{"output_modalities":["text"]},"pricing":{"prompt":"1","completion":"2","tiers":[]}}
+	]`), &rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := provider{ID: "openrouter"}
+	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
+	dynamic(&p, "marker", rows, time.Now())
+	if len(p.Models) != 1 || p.Models[0].Model != "lab/a:free" || !p.Models[0].accepts("free", chat) || p.Models[0].endpoint(chat) != "https://openrouter.ai/api/v1/chat/completions" {
+		t.Fatal("wrong free catalog")
+	}
+	t.Setenv("QUECTO_OPENROUTER_MODELS", "lab/b:free, lab/paid")
+	p.Models = nil
+	dynamic(&p, "marker", rows, time.Now())
+	if len(p.Models) != 2 || !p.Models[1].accepts("openrouter/lab/paid", chat) || p.Models[1].accepts("free", chat) {
+		t.Fatal("wrong paid selection")
+	}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model  string
+			Stream bool
+		}
+		if r.URL.Path != "/chat/completions" || r.Header.Get("Authorization") != "Bearer marker" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Model != "lab/a:free" || !body.Stream {
+			t.Error("incorrect OpenRouter request")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer up.Close()
+	p.Models[0].Base = up.URL
+	h := NewEngine(func() []Target { return p.Models }, nil)
+	for _, extra := range []string{"", `,"models":["lab/paid"]`, `,"plugins":[]`, `,"preset":"other"`} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"free","stream":true`+extra+`}`)))
+		if extra == "" && (w.Code != 200 || !w.Flushed || w.Body.String() != "data: [DONE]\n\n") || extra != "" && w.Code != 404 {
+			t.Fatal(extra, w.Code)
+		}
 	}
 }

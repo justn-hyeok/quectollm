@@ -62,16 +62,21 @@ var cruxExpiry = time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 var current atomic.Pointer[catalog]
 
 const commandBase = "https://api.commandcode.ai/provider/v1"
+const openRouterBase = "https://openrouter.ai/api/v1"
 const goBase = "https://opencode.ai/inference/go"
 const chat = "chat/completions"
 
 type model struct {
-	ID        string                     `json:"id"`
-	Type      string                     `json:"type"`
-	API       map[string]json.RawMessage `json:"api"`
-	Supported []string                   `json:"supported_endpoints"`
-	Go        struct{ Training bool }    `json:"go"`
-	Cost      struct {
+	ID           string                     `json:"id"`
+	Type         string                     `json:"type"`
+	API          map[string]json.RawMessage `json:"api"`
+	Supported    []string                   `json:"supported_endpoints"`
+	Go           struct{ Training bool }    `json:"go"`
+	Pricing      map[string]json.RawMessage `json:"pricing"`
+	Architecture struct {
+		OutputModalities []string `json:"output_modalities"`
+	} `json:"architecture"`
+	Cost struct {
 		Text struct{ Input, Output struct{ Price *float64 } }
 	}
 }
@@ -92,12 +97,41 @@ func fetch(url string) ([]model, error) {
 
 func dynamic(p *provider, key string, rows []model, now time.Time) {
 	allowTraining := os.Getenv("QUECTO_ALLOW_TRAINING") == "1"
+	var paid []string
+	if p.ID == "openrouter" {
+		for id := range strings.SplitSeq(os.Getenv("QUECTO_OPENROUTER_MODELS"), ",") {
+			paid = append(paid, strings.TrimSpace(id))
+		}
+	}
+models:
 	for _, m := range rows {
 		id := strings.ToLower(m.ID)
 		if id == "" || strings.Contains(id, "claude") || strings.Contains(id, "gemini") || strings.Contains(id, "gpt") || (!allowTraining && (strings.Contains(id, "contributor") || m.Go.Training)) {
 			continue
 		}
 		t := Target{p.ID, m.ID, commandBase, key, 2, nil}
+		if p.ID == "openrouter" {
+			if !slices.Contains(m.Architecture.OutputModalities, "text") {
+				continue
+			}
+			if id == "openrouter/free" || strings.HasSuffix(id, ":free") {
+				if m.Pricing["prompt"] == nil || m.Pricing["completion"] == nil {
+					continue
+				}
+				for _, price := range m.Pricing {
+					if string(price) != `"0"` {
+						continue models
+					}
+				}
+				t.Tier = 0
+			} else if !slices.Contains(paid, m.ID) {
+				continue
+			}
+			t.Base = openRouterBase
+			t.Endpoints = []string{chat}
+			p.Models = append(p.Models, t)
+			continue
+		}
 		if strings.Contains(id, "hy4-flash") || strings.Contains(id, "mimo-v2.6-flash") || strings.HasSuffix(id, "deepseek-v4.1-flash") {
 			t.Tier = 1
 		}
@@ -145,6 +179,7 @@ func refresh() {
 		{"OPENCODE_GO_API_KEY", "go", "OpenCode Go", false, "OPENCODE_GO_API_KEY", []Target{}},
 		{"ZAI_API_KEY", "zai", "Z.AI", false, "무료 Flash API · 구독은 direct zai", []Target{}},
 		{"DASHSCOPE_API_KEY", "alibaba", "Alibaba", false, "일반 API 별도 과금 · 구독은 direct coding / token", []Target{}},
+		{"OPENROUTER_API_KEY", "openrouter", "OpenRouter", false, "OPENROUTER_API_KEY", []Target{}},
 	}}
 	for i := range c.providers {
 		p := &c.providers[i]
@@ -156,15 +191,17 @@ func refresh() {
 			continue
 		}
 		switch p.ID {
-		case "command", "go":
+		case "command", "go", "openrouter":
 			url := commandBase
 			if p.ID == "go" {
 				url = goBase + "/v1"
+			} else if p.ID == "openrouter" {
+				url = openRouterBase
 			}
 			rows, err := fetch(url)
 			if err != nil {
 				p.Note = "목록 조회 실패 · 1분 뒤 재시도"
-				if prev := current.Load(); prev != nil {
+				if prev := current.Load(); prev != nil && p.ID != "openrouter" {
 					for _, t := range prev.providers[i].Models {
 						if t.Tier > 0 {
 							p.Models = append(p.Models, t)
