@@ -19,7 +19,6 @@ type plan struct {
 }
 
 var plans = map[string]plan{
-	"zai":    {"ZAI_CODING_KEY", "https://api.z.ai/api/anthropic", "glm-5.3-flash", "Z.AI Coding", "QUECTO_ZAI_CODING_MODELS", "https://api.z.ai/api/coding/paas/v4", []string{chat, "messages"}},
 	"coding": {"ALIBABA_CODING_KEY", "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic", "qwen3.7-plus", "Alibaba Coding", "QUECTO_ALIBABA_CODING_MODELS", "https://coding-intl.dashscope.aliyuncs.com/v1", []string{chat, "messages"}},
 	"token":  {"ALIBABA_TOKEN_PLAN_KEY", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic", "auto", "Alibaba Token", "QUECTO_ALIBABA_TOKEN_MODELS", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", []string{chat, "messages", "responses"}},
 }
@@ -177,7 +176,6 @@ func refresh() {
 	c := &catalog{providers: []provider{
 		{"COMMAND_CODE_API_KEY", "command", "Command Code GOAT", false, "COMMAND_CODE_API_KEY", []Target{}},
 		{"OPENCODE_GO_API_KEY", "go", "OpenCode Go", false, "OPENCODE_GO_API_KEY", []Target{}},
-		{"ZAI_API_KEY", "zai", "Z.AI", false, "무료 Flash API · 구독은 direct zai", []Target{}},
 		{"DASHSCOPE_API_KEY", "alibaba", "Alibaba", false, "일반 API 별도 과금 · 구독은 direct coding / token", []Target{}},
 		{"OPENROUTER_API_KEY", "openrouter", "OpenRouter", false, "OPENROUTER_API_KEY", []Target{}},
 	}}
@@ -212,10 +210,6 @@ func refresh() {
 				dynamic(p, key, rows, time.Now())
 				p.Note = "공식 모델 목록 · 1분 캐시"
 			}
-		case "zai":
-			for _, id := range []string{"glm-4.7-flash", "glm-4.5-flash"} {
-				p.Models = append(p.Models, Target{p.ID, id, "https://api.z.ai/api/paas/v4", key, 0, []string{chat}})
-			}
 		case "alibaba":
 			if strings.HasPrefix(key, "sk-sp-") || os.Getenv("QUECTO_ALLOW_PAYG") != "1" {
 				p.Note = "일반 API 키와 QUECTO_ALLOW_PAYG=1 필요"
@@ -227,7 +221,7 @@ func refresh() {
 		}
 		p.Enabled = len(p.Models) > 0
 	}
-	for _, id := range []string{"zai", "coding", "token"} {
+	for _, id := range []string{"coding", "token"} {
 		spec := plans[id]
 		selection := os.Getenv(spec.poolEnv)
 		if strings.TrimSpace(selection) == "" {

@@ -28,11 +28,10 @@ func TestCatalogPolicy(t *testing.T) {
 	if len(p.Models) != 0 {
 		t.Fatal("expired promotion")
 	}
-	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY", "QUECTO_ALLOW_PAYG"} {
+	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "DASHSCOPE_API_KEY", "QUECTO_ALLOW_PAYG"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("ALIBABA_CODING_KEY", "dummy")
-	t.Setenv("ZAI_CODING_KEY", "dummy")
 	t.Setenv("ALIBABA_TOKEN_PLAN_KEY", "dummy")
 	refresh()
 	if len(current.Load().targets) != 0 {
@@ -44,10 +43,9 @@ func TestCatalogPolicy(t *testing.T) {
 		t.Fatal("payg without consent")
 	}
 	t.Setenv("QUECTO_ALLOW_PAYG", "1")
-	t.Setenv("ZAI_API_KEY", "dummy")
 	refresh()
-	if len(current.Load().targets) != 4 {
-		t.Fatal("expected 2+2 general models")
+	if len(current.Load().targets) != 2 {
+		t.Fatal("expected two Alibaba general models")
 	}
 }
 
@@ -189,7 +187,7 @@ func TestFallbackCodes(t *testing.T) {
 }
 
 func TestSubscriptionPool(t *testing.T) {
-	for _, env := range []string{"COMMAND_CODE_API_KEY", "CMD_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "ZAI_API_KEY", "DASHSCOPE_API_KEY"} {
+	for _, env := range []string{"COMMAND_CODE_API_KEY", "CMD_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "DASHSCOPE_API_KEY"} {
 		t.Setenv(env, "")
 	}
 	for id, p := range plans {
@@ -198,8 +196,8 @@ func TestSubscriptionPool(t *testing.T) {
 	}
 	refresh()
 	list := current.Load().targets
-	if len(list) != 3 {
-		t.Fatal("expected three distinct subscriptions")
+	if len(list) != 2 {
+		t.Fatal("expected two distinct subscriptions")
 	}
 	for _, target := range list {
 		id := strings.TrimPrefix(target.Provider, "plan-")
@@ -236,7 +234,7 @@ func TestSubscriptionPool(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[]}`)))
 	up.Close()
-	if w.Code != 200 || strings.Join(calls, ",") != "/zai/chat/completions,/coding/chat/completions,/token/chat/completions" {
+	if w.Code != 200 || strings.Join(calls, ",") != "/coding/chat/completions,/token/chat/completions" {
 		t.Fatal(w.Code, calls)
 	}
 }

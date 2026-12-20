@@ -144,7 +144,7 @@ func main() {
 	tray := flag.Bool("tray", false, "macOS menu bar")
 	flag.Parse()
 	if flag.NArg() != 0 {
-		log.Fatal("usage: quectollm [flags] | direct zai|coding|token|chatgpt")
+		log.Fatal("usage: quectollm [flags] | direct coding|token|chatgpt")
 	}
 	secret := os.Getenv("QUECTO_TOKEN")
 	ln, err := net.Listen("tcp", *addr)

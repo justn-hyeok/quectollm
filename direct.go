@@ -10,7 +10,7 @@ import (
 func direct(id string) error {
 	p, ok := plans[id]
 	if !ok && id != "chatgpt" {
-		return fmt.Errorf("choose zai, coding, token or chatgpt")
+		return fmt.Errorf("choose coding, token or chatgpt")
 	}
 	for _, f := range []*os.File{os.Stdin, os.Stdout} {
 		info, err := f.Stat()
