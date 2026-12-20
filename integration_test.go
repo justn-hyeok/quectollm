@@ -51,6 +51,31 @@ func TestCatalogPolicy(t *testing.T) {
 	}
 }
 
+func TestGoModelAPIs(t *testing.T) {
+	var rows []model
+	err := json.Unmarshal([]byte(`[
+		{"type":"chat","id":"one","api":{"chat-completions":{"base_url":"https://invalid.test"},"messages":null}},
+		{"type":"chat","id":"two","api":{"messages":{},"responses":{}}},
+		{"type":"chat","id":"unknown","api":{"other":{},"responses":false}},
+		{"type":"chat","id":"missing"}
+	]`), &rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := provider{ID: "go"}
+	dynamic(&p, "", rows, time.Now())
+	if len(p.Models) != 2 {
+		t.Fatal(p.Models)
+	}
+	one, two := p.Models[0], p.Models[1]
+	if !one.accepts("one", chat) || one.accepts("auto", "messages") || one.endpoint(chat) != goBase+"/openai/v1/"+chat {
+		t.Fatal(one)
+	}
+	if two.accepts("auto", chat) || !two.accepts("two", "responses") || !two.accepts("auto", "messages") || two.endpoint("messages") != goBase+"/anthropic/v1/messages" {
+		t.Fatal(two)
+	}
+}
+
 func TestLiveCatalog(t *testing.T) {
 	if os.Getenv("QUECTO_TEST_PUBLIC") != "1" {
 		t.Skip("public metadata only")

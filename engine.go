@@ -138,7 +138,7 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 			return a.Tier - b.Tier
 		})
 		if (model == "auto" || model == "quality") && slices.ContainsFunc(list, func(t Target) bool { return strings.HasPrefix(t.Provider, "plan-") && t.accepts(model, path) }) {
-			// Give each provider one attempt before retrying another model on the same plan.
+			// Keep all free routes ahead of the first paid attempt per provider.
 			seen := map[string]bool{}
 			first := make([]Target, 0, len(list))
 			rest := make([]Target, 0, len(list))
@@ -150,7 +150,9 @@ func NewEngine(targets func() []Target, log func(Target, int, time.Duration, tim
 					rest = append(rest, t)
 					continue
 				}
-				seen[t.Provider] = true
+				if t.Tier > 0 {
+					seen[t.Provider] = true
+				}
 				first = append(first, t)
 			}
 			list = append(first, rest...)

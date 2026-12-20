@@ -66,10 +66,11 @@ const goBase = "https://opencode.ai/inference/go"
 const chat = "chat/completions"
 
 type model struct {
-	ID        string                  `json:"id"`
-	Type      string                  `json:"type"`
-	Supported []string                `json:"supported_endpoints"`
-	Go        struct{ Training bool } `json:"go"`
+	ID        string                     `json:"id"`
+	Type      string                     `json:"type"`
+	API       map[string]json.RawMessage `json:"api"`
+	Supported []string                   `json:"supported_endpoints"`
+	Go        struct{ Training bool }    `json:"go"`
 	Cost      struct {
 		Text struct{ Input, Output struct{ Price *float64 } }
 	}
@@ -113,9 +114,6 @@ func dynamic(p *provider, key string, rows []model, now time.Time) {
 					t.Endpoints = append(t.Endpoints, ep[1:])
 				}
 			}
-			if len(t.Endpoints) > 0 {
-				p.Models = append(p.Models, t)
-			}
 		} else {
 			if m.Type != "chat" {
 				continue
@@ -128,7 +126,14 @@ func dynamic(p *provider, key string, rows []model, now time.Time) {
 				t.Tier = 0
 			}
 			t.Base = goBase + "/openai/v1"
-			t.Endpoints = []string{chat, "responses", "messages"}
+			for _, endpoint := range []string{chat, "responses", "messages"} {
+				api := m.API[strings.ReplaceAll(endpoint, "/", "-")]
+				if len(api) > 0 && api[0] == '{' {
+					t.Endpoints = append(t.Endpoints, endpoint)
+				}
+			}
+		}
+		if len(t.Endpoints) > 0 {
 			p.Models = append(p.Models, t)
 		}
 	}

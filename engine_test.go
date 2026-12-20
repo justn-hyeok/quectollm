@@ -75,3 +75,23 @@ func TestRouteScope(t *testing.T) {
 		t.Fatal("endpoint or explicit target mismatch")
 	}
 }
+
+func TestAutoUsesRemainingFreeRouteBeforeSubscription(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/first/") {
+			w.WriteHeader(429)
+		}
+	}))
+	defer up.Close()
+	list := []Target{
+		{Provider: "command", Model: "first", Base: up.URL + "/first"},
+		{Provider: "command", Model: "second", Base: up.URL + "/second"},
+		{Provider: "plan-token", Model: "paid", Tier: 2, Base: up.URL + "/paid"},
+	}
+	h := NewEngine(func() []Target { return list }, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto"}`)))
+	if got := w.Header().Get("X-Quecto-Model"); got != "command/second" {
+		t.Fatalf("expected second free route, got %q", got)
+	}
+}

@@ -27,7 +27,7 @@
 | 서비스 | 설정 | 범위 |
 |---|---|---|
 | [Command Code GOAT](https://commandcode.ai/docs/provider) | COMMAND_CODE_API_KEY | Provider API의 supported_endpoints 적용 |
-| [OpenCode Go](https://opencode.ai/docs/go/) | OPENCODE_GO_API_KEY | Go API의 대화 모델. Console의 Use balance가 켜져 있으면 초과 과금 가능 |
+| [OpenCode Go](https://opencode.ai/docs/go/) | OPENCODE_GO_API_KEY | 공개 목록의 모델별 api에 등록된 chat/completions, messages, responses만 사용한다. 지원 경로가 없는 모델은 제외한다. Console의 Use balance가 켜져 있으면 초과 과금 가능 |
 | [Z.AI 일반 API](https://docs.z.ai/guides/overview/pricing) | ZAI_API_KEY | GLM-4.7-Flash, GLM-4.5-Flash |
 | Alibaba 일반 API | DASHSCOPE_API_KEY 및 QUECTO_ALLOW_PAYG=1 | 싱가포르 일반 API의 qwen-plus, qwen-max. 구독과 별도 과금 |
 
@@ -52,7 +52,7 @@
 
 위 예시는 모델 접근을 보장하지 않는다. 실제 플랜에서 지원하는 ID를 선택한다. [Z.AI](https://docs.z.ai/devpack/tool/others)와 [Alibaba](https://www.alibabacloud.com/help/en/model-studio/codex)의 플랜 전용 주소로 보낸다. 제3자 프록시나 자동화 호출은 약관 위반으로 구독이 정지되거나 키가 차단될 수 있다.
 
-구독 모델은 일반 등급이며 free에서 제외한다. auto와 quality는 호환되는 구독이 있으면 공급자별 첫 모델을 먼저 시도한 뒤 나머지를 시도한다. 특정 플랜으로 고정하려면 plan-zai/glm-5.3-flash, plan-coding/qwen3.7-plus, plan-token/auto처럼 지정한다. 다른 공급자로 폴백하면 그 공급자의 키와 요금 정책이 적용된다.
+구독 모델은 일반 등급이며 free에서 제외한다. auto는 무료 후보를 먼저 시도한다. 이후 auto와 quality는 호환되는 구독이 있으면 유료 후보 중 공급자별 첫 모델을 먼저 시도한 뒤 나머지를 시도한다. 특정 플랜으로 고정하려면 plan-zai/glm-5.3-flash, plan-coding/qwen3.7-plus, plan-token/auto처럼 지정한다. 다른 공급자로 폴백하면 그 공급자의 키와 요금 정책이 적용된다.
 
 ## 구조와 한계
 
