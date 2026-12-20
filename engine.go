@@ -50,15 +50,13 @@ func conversation(r *http.Request, p payload, salt []byte) string {
 	return hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
-type recorder func(Target, int, time.Duration, time.Time, *int64, *usage)
-
-func NewEngine(targets func() []Target, log recorder) http.Handler {
+func NewEngine(targets func() []Target, log *journal) http.Handler {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout = 90 * time.Second
 	return engine(targets, log, tr)
 }
 
-func engine(targets func() []Target, log recorder, transport http.RoundTripper) http.Handler {
+func engine(targets func() []Target, log *journal, transport http.RoundTripper) http.Handler {
 	client := &http.Client{Timeout: 15 * time.Minute, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	salt := []byte(rand.Text())
 	var mu sync.Mutex
@@ -97,7 +95,15 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 		}
 		all := scopedTargets(r, targets())
 		list := routeCandidates(all, model, path)
-		session := ""
+		session := conversation(r, p, salt)
+		trace := newTrace(r, model, path, session, salt)
+		w.Header().Set("X-Quecto-Request-ID", trace.RequestID)
+		cap := log.begin(body)
+		reason := "지정 모델"
+		if model == "auto" || model == "free" || model == "quality" {
+			reason = model + " · 우선순위"
+		}
+
 		status := 503
 		blocked := map[string]bool{}
 		var earliest time.Time
@@ -125,6 +131,8 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 				break
 			}
 			attempts++
+			trace.Attempt = attempts
+			trace.Provider, trace.Model, trace.Reason = t.Provider, t.Model, reason
 			p["model"], _ = json.Marshal(t.Model)
 			data, _ := json.Marshal(p)
 			req, err := http.NewRequestWithContext(r.Context(), "POST", t.endpoint(path), bytes.NewReader(data))
@@ -144,9 +152,6 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 			}
 			spec := sourceFor(t.Provider)
 			if spec.sessionHeader != "" {
-				if session == "" {
-					session = conversation(r, p, salt)
-				}
 				req.Header.Set(spec.sessionHeader, session)
 			}
 			if spec.userAgent != "" {
@@ -160,7 +165,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 			if err == nil {
 				status = res.StatusCode
 				if status >= 200 && status < 300 {
-					forwardResponse(w, res, t, start, log)
+					forwardResponse(w, res, t, start, log, trace, cap)
 					return
 				}
 				retry = res.Header.Get("Retry-After")
@@ -170,6 +175,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 				}
 			}
 			if r.Context().Err() != nil {
+				trace.finish(log, cap, 499, start, time.Time{})
 				return
 			}
 			d := backoff(status, retry)
@@ -190,9 +196,8 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 					earliest = until
 				}
 			}
-			if log != nil {
-				log(t, status, time.Since(start), until, nil, nil)
-			}
+			trace.finish(log, cap, status, start, until)
+			reason = "HTTP " + strconv.Itoa(status) + " 이후 전환"
 			if d < 0 {
 				break
 			}
@@ -209,7 +214,7 @@ func engine(targets func() []Target, log recorder, transport http.RoundTripper) 
 }
 
 // Once headers go out, a retry could duplicate tool calls.
-func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log recorder) {
+func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log *journal, trace event, cap *capture) {
 	status := res.StatusCode
 	defer res.Body.Close()
 	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
@@ -228,6 +233,7 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 				first = &ms
 			}
 			reader.Feed(buf[:n])
+			cap.appendResponse(buf[:n])
 			if _, e := w.Write(buf[:n]); e != nil {
 				status = 499
 				break
@@ -245,7 +251,10 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 		}
 	}
 	if log != nil {
-		log(t, status, time.Since(start), time.Time{}, first, reader.Finish())
+		trace.FirstMS = first
+		trace.MS = time.Since(start).Milliseconds()
+		trace.measure(t, reader)
+		trace.finish(log, cap, status, start, time.Time{})
 	}
 	if status == 502 {
 		panic(http.ErrAbortHandler)

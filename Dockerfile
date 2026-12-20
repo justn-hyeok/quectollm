@@ -1,6 +1,6 @@
 FROM golang:1.27 AS build
 WORKDIR /src
-COPY go.mod *.go index.html ./
+COPY go.mod go.sum *.go index.html ./
 RUN CGO_ENABLED=0 go build -trimpath -o /quectollm .
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

@@ -19,26 +19,21 @@ import (
 //go:embed index.html
 var page []byte
 
-type event struct {
-	Usage    *usage `json:"usage,omitempty"`
-	FirstMS  *int64 `json:"first_ms,omitempty"`
-	Time     string `json:"time"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Status   int    `json:"status"`
-	MS       int64  `json:"ms"`
-	Until    string `json:"until"`
-}
 type journal struct {
+	store *logStore
 	sync.Mutex
 	history   []event
 	listeners map[chan event]bool
 }
 
-func (j *journal) record(t Target, status int, d time.Duration, until time.Time, first *int64, tokens *usage) {
-	e := event{Time: time.Now().Format(time.RFC3339Nano), Provider: t.Provider, Model: t.Model, Status: status, MS: d.Milliseconds(), FirstMS: first, Usage: tokens}
-	if !until.IsZero() {
-		e.Until = until.Format(time.RFC3339)
+func (j *journal) record(e event, body *capture) {
+	if j == nil {
+		return
+	}
+	if j.store != nil {
+		if err := j.store.insert(e, body); err != nil {
+			log.Print("usage storage write failed")
+		}
 	}
 	j.Lock()
 	defer j.Unlock()
@@ -80,6 +75,7 @@ func (j *journal) stream(w http.ResponseWriter, r *http.Request) {
 
 type remoteOptions struct {
 	headless         bool
+	logs             *logStore
 	setup            *setupService
 	keys             *keyStore
 	port             int
@@ -87,7 +83,7 @@ type remoteOptions struct {
 }
 
 func (current *catalogStore) routes(secret string, opts remoteOptions) http.Handler {
-	j := &journal{listeners: make(map[chan event]bool), history: []event{}}
+	j := &journal{store: opts.logs, listeners: make(map[chan event]bool), history: []event{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -133,7 +129,7 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 			replay(w, r, j, current.Load().targets)
 		})
 	} else {
-		api.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j.record))
+		api.Handle("/v1/", NewEngine(func() []Target { return current.Load().targets }, j))
 	}
 	if opts.headless {
 		return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -148,15 +144,21 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 	}
 	mux.Handle("/v1/", api)
 	var remote http.Handler
+	admin := http.NewServeMux()
+	if opts.logs != nil {
+		opts.logs.register(admin)
+	}
 	if opts.keys != nil && !current.Load().demo {
 		remote = remoteAPI(opts.keys, api)
 		n := newNetwork(remote, opts.port, opts.lanIP, opts.cert, opts.key)
-		admin := http.NewServeMux()
+
 		if opts.setup != nil {
 			opts.setup.register(admin)
 		}
 		opts.keys.register(admin)
 		n.register(admin)
+	}
+	if opts.keys != nil || opts.logs != nil {
 		mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Quecto-Admin") != "1" {
 				http.Error(w, "local dashboard required", 403)
@@ -170,8 +172,18 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "start" {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "setup" {
 		if err := setupClient(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if handled, err := runClient(os.Args[1:]); handled {
+		if err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -225,6 +237,17 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+	}
+	if loopback {
+		dbPath := ":memory:"
+		if !*demo {
+			dbPath = filepath.Join(filepath.Dir(opts.keys.path), "usage.sqlite")
+		}
+		opts.logs, err = openLogs(dbPath, *demo, *tray && !*demo)
+		if err != nil {
+			log.Fatal("cannot open private usage store: ", err)
+		}
+		defer opts.logs.db.Close()
 	}
 	var current catalogStore
 	if loopback && *tray && !*demo {

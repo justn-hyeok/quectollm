@@ -80,7 +80,12 @@ type model struct {
 		OutputModalities []string `json:"output_modalities"`
 	} `json:"architecture"`
 	Cost struct {
-		Text struct{ Input, Output struct{ Price *float64 } }
+		Text struct {
+			Input, Output struct {
+				Price *float64
+				Cache struct{ Read *float64 }
+			}
+		}
 	}
 }
 
@@ -99,7 +104,7 @@ models:
 		if id == "" || strings.Contains(id, "claude") || strings.Contains(id, "gemini") || strings.Contains(id, "gpt") || (!allowTraining && (strings.Contains(id, "contributor") || m.Go.Training)) {
 			continue
 		}
-		t := Target{Provider: p.ID, Model: m.ID, Base: base, Key: key, Tier: 2}
+		t := Target{rates: modelRates(p.ID, m), Provider: p.ID, Model: m.ID, Base: base, Key: key, Tier: 2}
 		if p.ID == "synthetic" {
 			if !slices.Contains(m.OutputModalities, "text") || strings.HasPrefix(id, "infinite:") {
 				continue

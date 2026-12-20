@@ -20,6 +20,8 @@ import (
 const virtualPrefix = "qllm_"
 
 type virtualKey struct {
+	Owner     string   `json:"owner,omitempty"`
+	Project   string   `json:"project,omitempty"`
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	RPM       int      `json:"rpm"`
@@ -35,6 +37,11 @@ type virtualKey struct {
 func (k virtualKey) valid() bool {
 	if k.Providers == nil || k.Models == nil || k.ID == "" || k.RPM < 0 || k.Limit < 0 || k.Requests < 0 {
 		return false
+	}
+	for _, label := range []string{k.Owner, k.Project} {
+		if len(label) > 128 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
+			return false
+		}
 	}
 	if strings.TrimSpace(k.Name) == "" || len(k.Name) > 256 || strings.IndexFunc(k.Name, unicode.IsControl) >= 0 {
 		return false
@@ -196,7 +203,7 @@ func (s *keyStore) register(mux *http.ServeMux) {
 			w.WriteHeader(400)
 			return
 		}
-		k.Name = strings.TrimSpace(k.Name)
+		k.Name, k.Owner, k.Project = strings.TrimSpace(k.Name), strings.TrimSpace(k.Owner), strings.TrimSpace(k.Project)
 		k.ID = rand.Text()
 		if !k.valid() {
 			w.WriteHeader(400)

@@ -203,6 +203,21 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 #pairPrompt{white-space:pre-wrap;max-height:180px;overflow:auto}
 #pairActions{justify-content:flex-end}
 @media(max-width:560px){#connect{width:100%}#pairOpen{margin-left:auto}}
+#historyKey{max-width:min(300px,100%)}
+#totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}
+#totals strong{font-size:clamp(18px,2vw,30px)}
+#stats td:first-child,#logs td:nth-child(3){min-width:155px}
+#stats td:first-child progress{display:block;width:100%;margin-top:6px}
+#keys th[scope=row]{position:static;background:none;text-align:left;color:var(--ink)}
+#keys th small{display:block}
+#detail{width:min(850px,96%)}
+#detailTabs button{margin:0}
+#detailTabs button[aria-pressed=true]{color:var(--accent);border-color:currentColor}
+#requestInfo,#attempts,#capture{margin-top:16px}
+#attempts>div{border-bottom:1px solid var(--line);padding:8px 0}
+#bodyText{background:var(--paper);border-radius:8px;padding:16px;white-space:pre-wrap;overflow:auto;max-height:45vh;font:13px/1.65 var(--mono);margin:8px 0 0}
+#capture{display:grid;gap:14px}
+@media(max-width:760px){#totals{grid-template-columns:1fr 1fr}#totals .summary{padding:0;border:0}#detail{padding:14px}#detailTabs button{padding-inline:8px}}
 </style>
 </head>
 <body>
@@ -259,7 +274,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <section id="keyPage" hidden>
 <div>
 <div class="toolbar">
-<input type="search" id="keySearch" aria-label="가상 키 검색" placeholder="이름, 공급자, 모델 검색">
+<input type="search" id="keySearch" aria-label="가상 키 검색" placeholder="이름, 사용자, 프로젝트, 공급자 검색">
 <select id="keyFilter" aria-label="키 상태"><option value="">모든 상태</option><option value="active">활성</option><option value="paused">일시정지</option></select>
 <button id="refreshKeys">새로고침</button>
 <button class="primary" id="newKey" disabled>+ 새 키 만들기</button>
@@ -276,6 +291,10 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <fieldset id="keysForm" disabled>
 <legend id="newKeyTitle">새 키 만들기</legend>
 <label>사용처<input id="keyName" required pattern=".*\S.*" placeholder="예시 · 작업용 노트북" autocomplete="off"></label>
+<div class="pair">
+<label>사용자<input id="keyOwner" autocomplete="off" placeholder="선택"></label>
+<label>프로젝트<input id="keyProject" autocomplete="off" placeholder="선택"></label>
+</div>
 <div class="pair">
 <label>분당 요청 수<input id="rpm" type="number" min="1" required value="60"></label>
 <label>총 요청 수 · 0은 무제한<input id="limit" type="number" min="0" required value="0"></label>
@@ -369,26 +388,54 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </div>
 </div>
 </section>
-<section id="metrics" hidden>
-<div class="row"><h2>모델별 사용량</h2><small id="total">최근 100회 시도 기준</small></div>
-<div class="panel" tabindex="0" role="region" aria-label="모델별 사용량">
-<table aria-label="모델별 요청과 토큰, 지연 시간">
-<thead><tr><th>모델 · 공급자</th><th>시도</th><th>성공</th><th>입력 토큰</th><th>출력 토큰</th><th>캐시 토큰</th><th>첫 응답</th><th>소요 시간</th></tr></thead>
-<tbody id="stats"></tbody>
-</table>
-<p id="statsEmpty">요청을 보내면 모델별 통계가 표시됩니다.</p>
+<div id="historyControls" hidden>
+<div class="toolbar">
+<select id="range" aria-label="조회 기간"><option value="1">오늘</option><option value="7" selected>최근 7일</option><option value="30">최근 30일</option><option value="custom">직접 선택</option></select>
+<div class="bar" id="dates" hidden><input type="date" aria-label="시작일" id="dateFrom">–<input type="date" aria-label="종료일" id="dateTo"></div>
+<select id="historyKey" aria-label="가상 키"><option value="">모든 키</option></select>
+<small id="historyStatus" role="status"></small>
+<button id="reloadHistory">새로고침</button>
 </div>
-<p>시간은 성공한 요청의 평균입니다. 토큰은 제공된 사용량만 합산하며, 기록이 없으면 —로 표시합니다.</p>
+</div>
+<section id="metrics" hidden>
+<div class="pulse"><div id="totals"></div><div class="row"><small id="attemptInfo"></small><small id="speedInfo"></small></div></div>
+<div class="row"><h2>사용량 분석</h2><select id="grouping" aria-label="집계 기준"><option value="keys">가상 키별</option><option value="models">모델별</option><option value="providers">공급자별</option><option value="hours">시간별</option></select></div>
+<div class="panel" tabindex="0" role="region" aria-label="사용량 분석">
+<table><thead><tr id="statFields"></tr></thead><tbody id="stats"></tbody></table>
+<p id="statsEmpty">조회 기간에 기록이 없습니다.</p>
+</div>
+<p>주 사용 모델은 성공 횟수 기준입니다. 캐시 적중률은 입력 토큰 기준이며, 응답 시간은 성공한 호출 기준입니다. 첫 응답은 첫 바이트까지, 초당 토큰은 전체 응답 시간 기준입니다. ≈는 기본 단가 추정치, —는 알 수 없는 값입니다.</p>
 </section>
 <section id="logsPage" hidden>
-<div class="toolbar"><input type="search" id="logSearch" aria-label="로그 검색" placeholder="모델, 공급자, 응답 코드 검색"><select id="logFilter" aria-label="응답 필터"><option value="">모든 응답</option><option value="success">성공</option><option value="failure">실패</option></select><small id="logCount"></small></div>
+<div class="row"><h2>호출 기록</h2><div class="bar"><button id="loggingOpen" data-admin hidden>저장 설정</button><button data-export="csv">CSV</button><button data-export="jsonl">JSONL</button></div></div>
+<p id="exportStatus" role="status">선택한 기간과 키의 메타데이터만 내보냅니다. 사용자와 프로젝트 이름이 포함됩니다.</p>
+<div class="sheet">
+<div class="toolbar"><input type="search" id="logSearch" aria-label="현재 페이지 검색" placeholder="현재 페이지에서 키, 모델, 코드 검색"><select id="logFilter" aria-label="현재 페이지 응답 필터"><option value="">모든 응답</option><option value="success">성공</option><option value="failure">실패</option></select><small id="logCount"></small></div>
 <div class="panel" tabindex="0" role="region" aria-label="요청 기록">
 <table aria-label="모델별 라우팅 시도">
-<thead><tr><th>시각</th><th>공급자</th><th>모델</th><th>응답</th><th>소요 시간</th><th>재시도 가능 시각</th></tr></thead>
+<thead><tr><th>시각</th><th>키 · 사용자</th><th>모델 · 공급자</th><th>응답</th><th>입력 / 출력</th><th>캐시 적중</th><th>첫 응답</th><th>소요 시간</th><th>재시도 가능 시각</th></tr></thead>
 <tbody id="logs"></tbody>
 </table>
 <p id="empty">기록을 불러오는 중입니다.</p>
 </div>
+</div>
+<div class="row"><small id="pageInfo"></small><div class="bar"><button id="prevLogs">이전</button><button id="nextLogs">다음</button></div></div>
+<dialog id="detail" aria-labelledby="detailTitle">
+<div class="row"><h2 id="detailTitle">요청 상세</h2><button id="detailClose">닫기</button></div>
+<p id="requestInfo"></p><div id="attempts"></div>
+<div class="toolbar" id="detailTabs"><button>요청</button><button>응답</button><button>도구</button><button>원본</button></div>
+<p class="warn" id="cut" hidden>256 KiB를 넘는 본문은 저장하지 않았습니다.</p>
+<pre id="bodyText"></pre>
+</dialog>
+<dialog id="logging" aria-labelledby="loggingTitle">
+<div class="row"><h2 id="loggingTitle">저장 설정</h2><button id="loggingClose">닫기</button></div>
+<fieldset id="capture">
+<label>기록 범위<select id="captureMode"><option value="metadata">메타데이터만</option><option value="session">메모리에만 · 최근 32건</option><option value="full">본문 암호화 저장 · macOS 키체인</option></select></label>
+<label>보관 기간(일)<input id="retention" type="number" required min="1" max="365"></label>
+<p class="warn">다시 시작하면 메타데이터만 기록합니다. 보관 기간을 줄이면 오래된 기록이 삭제됩니다. 본문에는 프롬프트, 응답, 도구 호출에 포함된 민감한 정보가 남을 수 있습니다.</p>
+<div class="row"><small role="status" id="captureStatus"></small><button class="primary" id="saveCapture">저장</button></div>
+</fieldset>
+</dialog>
 </section>
 </main>
 <script>
@@ -417,8 +464,9 @@ function add(parent, tag, text, cls='') {
   return item
 }
 const localAdmin = ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
-async function admin(path, method='GET', body) {
-  if (!canManage) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
+async function admin(path, method='GET', body, download=false) {
+  const readHistory=method==='GET' && /^(analytics|logs)([?\/]|$)/.test(path)
+  if (!canManage && !readHistory) throw Error('실제 모드의 로컬 대시보드에서만 관리할 수 있습니다.')
   const res = await fetch('/admin/'+path, {
     method,cache:'no-store',redirect:'error',
     headers:{'X-Quecto-Admin':'1','Content-Type':'application/json'},
@@ -432,7 +480,8 @@ async function admin(path, method='GET', body) {
     if(res.status===409 && path==='setup/import') throw Error('키체인 저장 실패 · 기존 항목이 있거나 접근이 거부되었습니다. 맥 로그인 세션에서 실행 중인지 확인하세요')
     throw Error(({400:'연결할 공급자를 다시 선택하세요',403:'승인 상태와 공급자를 확인하세요',409:'다른 설정이 진행 중입니다. 기존 창에서 중단하거나 만료 후 다시 시도하세요',422:'가져오기가 취소되었거나 클립보드에 유효한 키가 없습니다',502:'인증 확인 실패 · 키와 네트워크를 확인하세요. 저장하지 않았습니다'})[res.status] || '설정 서버에 연결할 수 없습니다')
   }
-  if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '키 요청 실패 · HTTP '+res.status)
+  if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '요청 실패 · HTTP '+res.status)
+  if (download) return res.blob()
   if (method==='GET' || method==='POST') return res.json()
 }
 let lockedIds=new Set(), configuredIds=new Set(), control='', pollPair
@@ -569,7 +618,9 @@ async function loadKeys() {
   el('keys').replaceChildren()
   for (const k of keys) {
     const row = el('keys').insertRow()
-    add(row,'th',k.name).scope = 'row'
+    const label=add(row,'th',k.name)
+    label.scope='row'
+    add(label,'small',identity(k))
     add(row.insertCell(),'span',k.paused?'일시정지':'활성',k.paused?'tag warn':'tag ok')
     const scope = row.insertCell()
     const providers = (k.providers || []).map(id=>names.get(id) || id).join(', ') || '전체 공급자'
@@ -577,7 +628,7 @@ async function loadKeys() {
     add(scope,'div',providers)
     add(scope,'small',models,'muted')
     counters.set(k.id,{row,count:row.insertCell(),state:k.paused?'paused':'active',
-      search:[k.name,providers,models,...(k.providers || [])].join(' ').toLowerCase()})
+      search:[k.name,k.owner,k.project,providers,models,...(k.providers || [])].join(' ').toLowerCase()})
     updateCounter(k)
     add(row,'td',k.rpm || '무제한')
     const buttons = add(row.insertCell(),'fieldset','','row')
@@ -624,7 +675,8 @@ el('createKey').onclick = () => {
   }
   runAdmin(el('createStatus'),fields,async ()=>{
     const data = await admin('keys','POST',{
-      name:el('keyName').value.trim(),rpm:el('rpm').valueAsNumber,limit:el('limit').valueAsNumber,
+      name:el('keyName').value.trim(),owner:el('keyOwner').value.trim(),project:el('keyProject').value.trim(),
+      rpm:el('rpm').valueAsNumber,limit:el('limit').valueAsNumber,
       providers,models
     })
     el('newKeyDialog').close()
@@ -697,8 +749,8 @@ const intros = {
   keyPage:'기기별 키, 허용 모델, 요청 한도 관리',
   models:'모델 ID와 지원 API 경로',
   plans:'최근 100회 시도 · 자동 전환 포함 · 현지 시각',
-  metrics:'최근 100회 시도 기준 · 모델별 토큰과 응답 시간',
-  logsPage:'자동 전환 포함 · 최근 100회 시도 · 현지 시각',
+  metrics:'가상 키와 모델별 토큰, 캐시 적중률, 응답 시간',
+  logsPage:'현지 시각 기준 · 시각을 누르면 요청과 자동 전환 내역이 열립니다.',
   connections:'외부 기기는 전용 API 포트에 연결하세요. 관리 포트는 이 기기에서만 사용합니다.'
 }
 let canManage=false,ready=false,modelList=[]
@@ -714,7 +766,10 @@ function navigate(){
   const id=link.hash.slice(1)
   document.title=link.textContent+' · QuectoLLM'
   el('heading').textContent=link.textContent
-  el('overview').hidden=id!=='plans' && id!=='metrics'
+  el('overview').hidden=id!=='plans'
+  el('historyControls').hidden=id!=='metrics' && id!=='logsPage'
+  if(detail.open) detail.close()
+  loadHistory()
   el('overview').classList.toggle('pulse',id==='plans')
   el('activity').hidden=id!=='plans'
   if (location.hash) link.scrollIntoView({block:'nearest',inline:'nearest'})
@@ -849,7 +904,7 @@ function filterLogs(){
     if(!row.hidden) visible++
   }
   el('empty').hidden=visible>0
-  el('empty').textContent=recent.length?'조건에 맞는 기록이 없습니다.':'첫 요청부터 모델별 응답이 표시됩니다.'
+  el('empty').textContent=el('logs').rows.length?'조건에 맞는 기록이 없습니다.':'조회 기간에 기록이 없습니다.'
   el('logCount').textContent=visible+'건 표시'
 }
 el('logSearch').oninput=el('logFilter').onchange=filterLogs
@@ -872,41 +927,228 @@ function renderSummary(){
     add(box,'strong',value)
   }
 }
-function appendEvent(event) {
-  const logs = el('logs')
-  const row = logs.insertRow(0)
-  add(row,'td',clock.format(new Date(event.time)),'number')
-  add(row,'td',names.get(event.provider) || event.provider)
-  add(row,'td',event.model,'number')
-  add(row,'td',event.status || '연결 실패',event.status>=200 && event.status<300?'number ok':'number warn')
-  add(row,'td',event.ms + ' ms','number')
-  add(row,'td',Date.parse(event.until)>Date.parse(event.time)?clock.format(new Date(event.until)):'—','number')
-  if (logs.rows.length>100) logs.deleteRow(-1)
-}
 const number = new Intl.NumberFormat('ko-KR')
-let recent = []
-function summarize(events) {
-  const groups = new Map()
-  for (const e of events) {
-    const id = e.provider+'/'+e.model
-    if (!groups.has(id)) groups.set(id,{model:e.model,provider:e.provider,count:0,success:0,ms:0,first:0,samples:0})
-    const g = groups.get(id)
-    g.count++
-    if (e.status>=200 && e.status<300) {
-      g.success++
-      g.ms += e.ms
-      if (Number.isFinite(e.first_ms)) {
-        g.first += e.first_ms
-        g.samples++
-      }
-    }
-    for (const field of ['input','output','cached']) {
-      const n = e.usage?.[field]
-      if (Number.isFinite(n)) g[field] = (g[field] || 0) + n
-    }
+const fmt=(n,suffix='')=>Number.isFinite(n)?number.format(Math.round(n*100)/100)+suffix:'—'
+const keyLabel=k=>k.key_name || k.key_id || '키 미지정'
+const identity=k=>[k.owner,k.project].filter(Boolean).join(' · ')
+const providerLabel=k=>names.get(k.provider) || k.provider || '—'
+const day=d=>new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)
+const pageSize=50
+let offset=0,revision=0,analytics,liveTimer,recent=[]
+function queryPeriod(){
+  if(el('range').value!=='custom'){
+    const start=new Date()
+    el('dateTo').value=day(start)
+    start.setDate(start.getDate()+1-Number(el('range').value))
+    el('dateFrom').value=day(start)
   }
-  return [...groups.values()].sort((a,b)=>b.count-a.count)
+  const from=new Date(el('dateFrom').value+'T00:00'),to=new Date(el('dateTo').value+'T00:00')
+  if(!(from<=to)) throw Error('시작일과 종료일을 확인하세요.')
+  to.setDate(to.getDate()+1)
+  const params=new URLSearchParams({from:from.toISOString(),to:to.toISOString()})
+  if(el('historyKey').value) params.set('key',el('historyKey').value)
+  return params
 }
+async function loadHistory(reset=true){
+  const turn=++revision
+  if(el('historyControls').hidden) return
+  if(reset) offset=0
+  const status=el('historyStatus'),metrics=!el('metrics').hidden
+  status.textContent='조회 중…'
+  try{
+    const params=queryPeriod()
+    const data=await admin(metrics?'analytics?'+params:'logs?'+params+'&limit='+pageSize+'&offset='+offset)
+    if(turn!==revision) return
+    if(metrics){
+      analytics=data
+      renderAnalytics()
+    }else{
+      if(offset && offset>=data.count) return loadHistory()
+      el('logs').replaceChildren()
+      for(const e of data.events || []) appendEvent(e)
+      filterLogs()
+      el('pageInfo').textContent=(data.count?(offset+1)+'–'+Math.min(offset+pageSize,data.count)+' / ':'')+fmt(data.count)+'회 시도'
+      el('prevLogs').disabled=!offset
+      el('nextLogs').disabled=offset+pageSize>=data.count
+    }
+    status.textContent=el('dateFrom').value+' – '+el('dateTo').value
+    if(!params.has('key')){
+      const choices=metrics?data:await admin('analytics?'+params)
+      if(turn!==revision) return
+      const menu=el('historyKey')
+      menu.length=1
+      for(const k of choices.keys || []) if(k.key_id) menu.add(new Option([keyLabel(k),identity(k)].filter(Boolean).join(' · '),k.key_id))
+    }
+  }catch(err){
+    if(turn!==revision) return
+    status.textContent=err.message
+    analytics=null
+    for(const id of ['stats','logs','totals','attemptInfo','speedInfo','pageInfo','logCount']) el(id).replaceChildren()
+    el('prevLogs').disabled=el('nextLogs').disabled=true
+  }
+}
+el('range').onchange=()=>{
+  el('dates').hidden=el('range').value!=='custom'
+  loadHistory()
+}
+el('dateFrom').onchange=el('dateTo').onchange=el('historyKey').onchange=()=>loadHistory()
+el('reloadHistory').onclick=()=>loadHistory(false)
+el('prevLogs').onclick=()=>{offset=Math.max(0,offset-pageSize);loadHistory(false)}
+el('nextLogs').onclick=()=>{offset+=pageSize;loadHistory(false)}
+el('grouping').onchange=renderAnalytics
+function renderAnalytics(){
+  if(!analytics) return
+  const t=analytics.total,group=el('grouping').value,rows=analytics[group] || []
+  el('totals').replaceChildren()
+  for(const [label,n] of [['요청 수',fmt(t.requests)],['입력 토큰',fmt(t.input)],['출력 토큰',fmt(t.output)],['캐시 적중률',fmt(t.cache_pct,'%')]]){
+    const item=add(el('totals'),'div','','summary')
+    add(item,'small',label)
+    add(item,'strong',n)
+  }
+  el('attemptInfo').textContent='시도 '+fmt(t.attempts)+' · 성공 '+fmt(t.success)+' · 자동 전환 성공 '+fmt(t.recovered)
+  el('speedInfo').textContent='첫 응답 '+fmt(t.first_ms,' ms')+' · P95 '+fmt(t.p95_ms,' ms')+' · '+fmt(t.tps,' tok/s')
+  const fields=el('statFields')
+  fields.replaceChildren()
+  add(fields,'th',({keys:'키 · 사용자 · 프로젝트',providers:'공급자',models:'모델 · 공급자',hours:'시각'})[group])
+  if(group==='keys') add(fields,'th','주 사용 모델')
+  for(const title of ['요청','시도','성공','전환 성공','입력','출력','캐시 적중률','캐시 토큰','캐시 쓰기','추론','첫 응답','평균','P95','토큰/초','비용 (USD)']) add(fields,'th',title)
+  el('stats').replaceChildren()
+  el('statsEmpty').hidden=rows.length>0
+  const peak=rows.reduce((max,k)=>Math.max(max,k.requests || 0),1)
+  for(const k of rows){
+    const row=el('stats').insertRow()
+    const name=add(row,'td',group==='keys'?keyLabel(k):group==='providers'?providerLabel(k):group==='hours'?dateTime.format(new Date(k.hour)):k.model)
+    if(group==='keys'){
+      add(name,'small',identity(k))
+      add(row,'td',k.top_model || '—')
+    }
+    if(group==='models') add(name,'small',providerLabel(k))
+    const bar=add(name,'progress','')
+    bar.max=peak
+    bar.value=k.requests || 0
+    bar.setAttribute('aria-label','요청 수')
+    for(const value of [k.requests,k.attempts,k.success,k.recovered,k.input,k.output]) add(row,'td',fmt(value),'number')
+    add(row,'td',fmt(k.cache_pct,'%'),'number ok')
+    for(const value of [k.cached,k.cache_write,k.reasoning]) add(row,'td',fmt(value),'number')
+    for(const value of [k.first_ms,k.avg_ms,k.p95_ms]) add(row,'td',fmt(value,' ms'),'number')
+    add(row,'td',fmt(k.tps),'number')
+    add(row,'td',k.cost_usd==null?'—':(k.estimated?'≈ ':'')+k.cost_usd.toFixed(6),'number')
+  }
+}
+function appendEvent(e){
+  const row=el('logs').insertRow(),u=e.usage
+  const time=dateTime.format(new Date(e.time))
+  if(e.request_id){
+    const btn=add(row.insertCell(),'button',time)
+    btn.title='요청 상세'
+    btn.onclick=()=>showDetail(e.request_id)
+  }else add(row,'td',time)
+  add(add(row,'td',keyLabel(e)),'small',identity(e))
+  add(add(row,'td',e.actual || e.model),'small',providerLabel(e))
+  add(row,'td',e.status || '연결 실패',e.status>=200 && e.status<300?'ok':'warn')
+  add(row,'td',fmt(u?.input)+' / '+fmt(u?.output))
+  add(row,'td',u?.cache_known?fmt(u.cached ?? 0):'—')
+  add(row,'td',fmt(e.first_ms,' ms'))
+  add(row,'td',fmt(e.ms,' ms'))
+  add(row,'td',Date.parse(e.until)>Date.parse(e.time)?dateTime.format(new Date(e.until)):'—')
+}
+function parseBody(body){
+  if(!body) return null
+  try{return JSON.parse(body)}catch{}
+  const chunks=[]
+  for(const line of body.split('\n')) if(line.startsWith('data:')){
+    try{chunks.push(JSON.parse(line.slice(5)))}catch{}
+  }
+  return chunks.length?chunks:body
+}
+function extractTools(body,out=[]){
+  if(!body || typeof body!=='object') return out
+  if(body.role==='tool' || ['tool_use','tool_result','function_call','function_call_output','input_json_delta'].includes(body.type)) out.push(body)
+  else for(const [name,value] of Object.entries(body)){
+    if(['tools','tool_calls','function_call','functions'].includes(name)) out.push(value)
+    else extractTools(value,out)
+  }
+  return out
+}
+let detailVersion=0
+const detail=el('detail'),tabs=[...el('detailTabs').children]
+function clearDetail(){
+  detailVersion++
+  for(const id of ['requestInfo','attempts','bodyText']) el(id).replaceChildren()
+  for(const button of tabs){
+    button.onclick=null
+    button.disabled=true
+    button.removeAttribute('aria-pressed')
+  }
+  el('cut').hidden=true
+}
+el('detailClose').onclick=()=>detail.close()
+detail.onclose=clearDetail
+async function showDetail(id){
+  clearDetail()
+  const turn=detailVersion
+  detail.showModal()
+  el('requestInfo').textContent='조회 중…'
+  try{
+    const data=await admin('logs/'+encodeURIComponent(id))
+    if(turn!==detailVersion) return
+    const first=data.events?.[0] || {}
+    el('requestInfo').textContent=[id,first.client,first.endpoint,first.requested,identity(first),first.session].filter(Boolean).join(' · ')
+    for(const e of data.events || []){
+      const item=add(el('attempts'),'div','','row')
+      add(item,'span',[e.attempt,providerLabel(e),e.actual || e.model,e.reason].filter(Boolean).join(' · '))
+      add(item,'small',(e.status || '연결 실패')+' · '+fmt(e.ms,' ms')+' · '+fmt(e.tps,' tok/s'),e.status>=200 && e.status<300?'ok':'warn')
+    }
+    el('cut').hidden=!data.truncated
+    const req=parseBody(data.request),res=parseBody(data.response)
+    const tools=extractTools([req,res])
+    const values=[req,res,tools.length?tools:'저장된 도구 호출이 없습니다.',data]
+    tabs.forEach((button,index)=>{
+      button.disabled=false
+      button.onclick=()=>{
+        for(const item of tabs) item.setAttribute('aria-pressed',String(item===button))
+        const body=values[index] ?? '저장된 본문이 없습니다.'
+        el('bodyText').textContent=typeof body==='string'?body:JSON.stringify(body,null,2)
+        el('bodyText').scrollTop=0
+      }
+    })
+    tabs[0].click()
+  }catch(err){
+    if(turn===detailVersion) el('requestInfo').textContent=err.message
+  }
+}
+el('loggingClose').onclick=()=>el('logging').close()
+el('loggingOpen').onclick=()=>runAdmin(el('exportStatus'),el('loggingOpen'),async()=>{
+  const config=await admin('logging')
+  el('captureMode').value=config.mode
+  el('retention').value=el('retention').defaultValue=config.days
+  el('captureMode').options[2].disabled=!config.full_available
+  el('captureStatus').textContent=config.full_available?'':'현재 서버에서는 본문을 메모리에만 보관할 수 있습니다.'
+  el('logging').showModal()
+  return ''
+})
+el('saveCapture').onclick=()=>{
+  if(!el('retention').reportValidity()) return
+  if(el('retention').valueAsNumber<Number(el('retention').defaultValue) && !confirm('보관 기간이 지난 기록을 삭제할까요?')) return
+  runAdmin(el('captureStatus'),el('capture'),async()=>{
+    await admin('logging','POST',{mode:el('captureMode').value,days:el('retention').valueAsNumber})
+    el('retention').defaultValue=el('retention').value
+    loadHistory()
+    return '저장했습니다.'
+  })
+}
+for(const button of document.querySelectorAll('[data-export]')) button.onclick=()=>runAdmin(el('exportStatus'),button,async()=>{
+  const format=button.dataset.export
+  const blob=await admin('logs?'+queryPeriod()+'&format='+format,'GET',undefined,true)
+  const link=document.createElement('a')
+  link.download='quecto-'+el('dateFrom').value+'-'+el('dateTo').value+'.'+format
+  link.href=URL.createObjectURL(blob)
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+  return format.toUpperCase()+' 다운로드를 요청했습니다.'
+})
 function renderActivity() {
   const tape=el('tape'), feed=el('feed')
   if (!tape.childElementCount) for(let i=0;i<100;i++) add(tape,'i','')
@@ -930,21 +1172,10 @@ function renderActivity() {
 function renderStats() {
   renderActivity()
   renderSummary()
-  const stats = el('stats')
-  stats.replaceChildren()
-  el('statsEmpty').hidden = recent.length>0
-  el('total').textContent = '최근 '+recent.length+'회 시도 · 최대 100회'
-  const average = (ms,n)=>n ? number.format(Math.round(ms/n))+' ms' : '—'
-  for (const g of summarize(recent)) {
-    const row = stats.insertRow()
-    const name = add(row,'td',g.model,'number')
-    add(name,'small',names.get(g.provider) || g.provider)
-    add(row,'td',g.count,'number')
-    add(row,'td',g.success,'number '+(g.success===g.count?'ok':'warn'))
-    for (const n of [g.input,g.output,g.cached]) add(row,'td',n==null?'—':number.format(n),'number')
-    add(row,'td',average(g.first,g.samples),'number')
-    add(row,'td',average(g.ms,g.success),'number')
-  }
+  if(!el('historyControls').hidden && !offset && !liveTimer) liveTimer=setTimeout(()=>{
+    liveTimer=null
+    if(!document.hidden && !offset) loadHistory(false)
+  },1500)
 }
 let pending
 async function refresh() {
@@ -956,16 +1187,11 @@ async function refresh() {
     if (pending !== queue) return
     el('failure').textContent=''
     renderProviders(state)
-    el('logs').replaceChildren()
-    el('empty').hidden = false
-    el('empty').textContent = '아직 기록이 없습니다. 첫 요청부터 모델별 응답이 여기에 표시됩니다.'
     const history = state.events || []
     for (const event of queue) {
       if (!history.some(h=>h.time===event.time && h.provider===event.provider && h.model===event.model)) history.push(event)
     }
     recent = history.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)).slice(-100)
-    recent.forEach(appendEvent)
-    filterLogs()
     renderStats()
     return true
   } catch {
@@ -1009,8 +1235,6 @@ stream.onmessage = e => {
   if (recent.some(h=>h.time===event.time && h.provider===event.provider && h.model===event.model)) return
   recent.push(event)
   if (recent.length>100) recent.shift()
-  appendEvent(event)
-  filterLogs()
   renderStats()
 }
 setInterval(refresh,60000)

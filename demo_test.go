@@ -32,7 +32,7 @@ func TestOfflineReplay(t *testing.T) {
 		if e.Status != []int{429, 503, 200}[i%3] {
 			t.Fatal(e)
 		}
-		if e.Status == 200 && (e.FirstMS == nil || e.Usage == nil || *e.Usage != (usage{1280, 216, 768})) {
+		if e.Status == 200 && (e.FirstMS == nil || e.Usage == nil || *e.Usage != (usage{Input: 1280, Output: 216, Cached: 768, CacheKnown: true})) {
 			t.Fatal(e)
 		}
 	}

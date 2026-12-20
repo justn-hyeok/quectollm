@@ -107,7 +107,7 @@ func TestGoSessionAndStream(t *testing.T) {
 	}))
 	defer up.Close()
 	j := &journal{}
-	h := NewEngine(func() []Target { return []Target{{Provider: "go", Model: "flash", Base: up.URL}} }, j.record)
+	h := NewEngine(func() []Target { return []Target{{Provider: "go", Model: "flash", Base: up.URL}} }, j)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","stream":true}`))
 	r.Header.Set("X-OpenCode-Session", "test-room")

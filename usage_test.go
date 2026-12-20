@@ -10,8 +10,8 @@ func TestUsageReader(t *testing.T) {
 		name, media, body string
 		want              usage
 	}{
-		{"chat", "application/json", `{"usage":{"prompt_tokens":19,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":12}}}`, usage{19, 4, 12}},
-		{"responses", "text/event-stream; charset=utf-8", `data: {"type":"response.completed","response":{"usage":{"input_tokens":23,"output_tokens":6,"input_tokens_details":{"cached_tokens":7}}}}`, usage{23, 6, 7}},
+		{"chat", "application/json", `{"usage":{"prompt_tokens":19,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":12}}}`, usage{Input: 19, Output: 4, Cached: 12, CacheKnown: true}},
+		{"responses", "text/event-stream; charset=utf-8", `data: {"type":"response.completed","response":{"usage":{"input_tokens":23,"output_tokens":6,"input_tokens_details":{"cached_tokens":7}}}}`, usage{Input: 23, Output: 6, Cached: 7, CacheKnown: true}},
 		{"messages", "text/event-stream", "event: message_start\r\n" + `data: {"message":{"usage":{"input_tokens":3,"cache_read_input_tokens":9,"cache_creation_input_tokens":2,"output_tokens":1}}}
 
 data: {"type":"message_delta","usage":{"output_tokens":7}}
@@ -19,7 +19,7 @@ data: {"type":"message_delta","usage":{"output_tokens":7}}
 data: {"type":"message_delta","usage":{"output_tokens":7}}
 
 data: [DONE]
-`, usage{14, 7, 9}},
+`, usage{Input: 14, Output: 7, Cached: 9, CacheWrite: 2, CacheKnown: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newUsageReader(tc.media)

@@ -7,9 +7,12 @@ import (
 )
 
 type usage struct {
-	Input  int64 `json:"input"`
-	Output int64 `json:"output"`
-	Cached int64 `json:"cached"`
+	CacheKnown bool  `json:"cache_known"`
+	CacheWrite int64 `json:"cache_write,omitempty"`
+	Reasoning  int64 `json:"reasoning,omitempty"`
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	Cached     int64 `json:"cached"`
 }
 
 // Bound the observer independently of the body forwarded to the client.
@@ -20,6 +23,8 @@ type usageReader struct {
 	skip   bool
 	buf    []byte
 	counts *usage
+	actual string
+	cost   *float64
 }
 
 func newUsageReader(contentType string) *usageReader {
@@ -54,18 +59,22 @@ func (r *usageReader) Finish() *usage {
 }
 
 type tokenDetails struct {
-	Cached int64 `json:"cached_tokens"`
+	Cached    *int64 `json:"cached_tokens"`
+	Reasoning int64  `json:"reasoning_tokens"`
 }
 
 type tokenCounts struct {
-	Prompt        *int64       `json:"prompt_tokens"`
-	Completion    *int64       `json:"completion_tokens"`
-	Input         *int64       `json:"input_tokens"`
-	Output        *int64       `json:"output_tokens"`
-	PromptDetails tokenDetails `json:"prompt_tokens_details"`
-	InputDetails  tokenDetails `json:"input_tokens_details"`
-	Read          int64        `json:"cache_read_input_tokens"`
-	Created       int64        `json:"cache_creation_input_tokens"`
+	Prompt            *int64       `json:"prompt_tokens"`
+	Completion        *int64       `json:"completion_tokens"`
+	Input             *int64       `json:"input_tokens"`
+	Output            *int64       `json:"output_tokens"`
+	PromptDetails     tokenDetails `json:"prompt_tokens_details"`
+	InputDetails      tokenDetails `json:"input_tokens_details"`
+	Read              *int64       `json:"cache_read_input_tokens"`
+	CompletionDetails tokenDetails `json:"completion_tokens_details"`
+	OutputDetails     tokenDetails `json:"output_tokens_details"`
+	Cost              *float64     `json:"cost"`
+	Created           int64        `json:"cache_creation_input_tokens"`
 }
 
 func (r *usageReader) consume() {
@@ -79,10 +88,11 @@ func (r *usageReader) consume() {
 			return
 		}
 	}
-	if !bytes.Contains(data, []byte(`"usage"`)) {
+	if !bytes.Contains(data, []byte(`"usage"`)) && (r.actual != "" || !bytes.Contains(data, []byte(`"model"`))) {
 		return
 	}
 	type envelope struct {
+		Model string       `json:"model"`
 		Usage *tokenCounts `json:"usage"`
 	}
 	var event struct {
@@ -92,6 +102,12 @@ func (r *usageReader) consume() {
 	}
 	if json.Unmarshal(data, &event) != nil {
 		return
+	}
+	for _, id := range []string{event.Model, event.Message.Model, event.Response.Model} {
+		if validModelLabel(id) {
+			r.actual = id
+			break
+		}
 	}
 	u := event.Usage
 	if u == nil {
@@ -103,12 +119,27 @@ func (r *usageReader) consume() {
 	if u == nil || (u.Input == nil && u.Output == nil && u.Prompt == nil && u.Completion == nil) {
 		return
 	}
+	if u.Cost != nil && *u.Cost >= 0 {
+		r.cost = u.Cost
+	}
 	if r.counts == nil {
 		r.counts = &usage{}
 	}
+	for _, n := range []*int64{u.Read, u.PromptDetails.Cached, u.InputDetails.Cached} {
+		if n != nil && *n >= 0 {
+			r.counts.CacheKnown = true
+			r.counts.Cached = max(r.counts.Cached, *n)
+		}
+	}
+	r.counts.CacheWrite = max(r.counts.CacheWrite, u.Created)
+	r.counts.Reasoning = max(r.counts.Reasoning, u.CompletionDetails.Reasoning, u.OutputDetails.Reasoning)
 	// Anthropic reports cache reads and writes separately from uncached input.
 	if u.Input != nil {
-		r.counts.Input = max(r.counts.Input, *u.Input+u.Read+u.Created)
+		total := *u.Input
+		if u.Read != nil {
+			total += *u.Read
+		}
+		r.counts.Input = max(r.counts.Input, total+u.Created)
 	}
 	if u.Prompt != nil {
 		r.counts.Input = max(r.counts.Input, *u.Prompt)
@@ -119,5 +150,5 @@ func (r *usageReader) consume() {
 	if u.Completion != nil {
 		r.counts.Output = max(r.counts.Output, *u.Completion)
 	}
-	r.counts.Cached = max(r.counts.Cached, u.Read, u.PromptDetails.Cached, u.InputDetails.Cached)
+
 }

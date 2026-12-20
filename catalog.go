@@ -12,6 +12,7 @@ import (
 )
 
 type Target struct {
+	rates     *rates
 	Provider  string   `json:"-"`
 	Model     string   `json:"id"`
 	Base      string   `json:"-"`

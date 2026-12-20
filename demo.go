@@ -41,7 +41,7 @@ type demoTransport struct{}
 func (demoTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.Body.Close()
 	status := http.StatusOK
-	body := `{"usage":{"prompt_tokens":1280,"completion_tokens":216,"prompt_tokens_details":{"cached_tokens":768}}}`
+	body := `{"choices":[{"message":{"role":"assistant","content":"연결됨"}}],"usage":{"prompt_tokens":1280,"completion_tokens":216,"prompt_tokens_details":{"cached_tokens":768}}}`
 	switch r.URL.Hostname() {
 	case "openrouter.invalid":
 		status, body = 429, ""
@@ -53,7 +53,7 @@ func (demoTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func replay(w http.ResponseWriter, r *http.Request, j *journal, targets []Target) {
 	// Each run starts with fresh cooldowns and can only use the in-memory transport.
-	h := engine(func() []Target { return targets }, j.record, demoTransport{})
-	req, _ := http.NewRequestWithContext(r.Context(), "POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto"}`))
+	h := engine(func() []Target { return targets }, j, demoTransport{})
+	req, _ := http.NewRequestWithContext(r.Context(), "POST", "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"연결 시험"}]}`))
 	h.ServeHTTP(w, req)
 }
