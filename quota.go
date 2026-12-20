@@ -104,24 +104,26 @@ func parseQuota(id string, data []byte) []quota {
 		s := body.Subscription
 		add("구독", s.Requests, s.Limit, s.RenewsAt)
 	case "command":
+		type window struct {
+			Used    *float64
+			Cap     float64
+			ResetAt int64
+		}
 		var body struct {
-			WindowLimits map[string]struct {
-				Used    *float64
-				Cap     float64
-				ResetAt int64
-			}
+			WindowLimits struct{ FiveHour, Weekly window }
 		}
 		if json.Unmarshal(data, &body) != nil {
 			return nil
 		}
-		for _, w := range []struct{ key, name string }{{"fiveHour", "5시간"}, {"weekly", "주간"}} {
-			window := body.WindowLimits[w.key]
+		addWindow := func(name string, w window) {
 			reset := ""
-			if window.ResetAt > 0 {
-				reset = time.UnixMilli(window.ResetAt).UTC().Format(time.RFC3339)
+			if w.ResetAt > 0 {
+				reset = time.UnixMilli(w.ResetAt).UTC().Format(time.RFC3339)
 			}
-			add(w.name, window.Used, window.Cap, reset)
+			add(name, w.Used, w.Cap, reset)
 		}
+		addWindow("5시간", body.WindowLimits.FiveHour)
+		addWindow("주간", body.WindowLimits.Weekly)
 	}
 	return out
 }

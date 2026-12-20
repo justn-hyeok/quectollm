@@ -17,7 +17,7 @@ type source struct {
 
 var sources = [...]source{
 	{id: "command", name: "Command Code GOAT", portal: "https://commandcode.ai/docs/provider", env: "COMMAND_CODE_API_KEY", alias: "CMD_API_KEY",
-		base: commandBase, quotaURL: "https://api.commandcode.ai/alpha/billing/credits",
+		base: commandBase, quotaURL: "https://api.commandcode.ai/v1/billing/credits",
 		sessionHeader: "CommandCode-Session-Id", keepPaid: true},
 	{id: "go", name: "OpenCode Go", portal: "https://opencode.ai/docs/go/", env: "OPENCODE_GO_API_KEY",
 		base: goBase + "/openai/v1", modelsBase: goBase + "/v1", messagesBase: goBase + "/anthropic/v1",
