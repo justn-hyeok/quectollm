@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,15 @@ import (
 	"sync/atomic"
 	"testing"
 )
+
+func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
+	return s.authorizePeer(secret, charge, netip.Addr{})
+}
+
+func (s *keyStore) authorizePeer(secret string, charge bool, peer netip.Addr) (virtualKey, int) {
+	k, _, status := s.authorizeRequest(secret, charge, peer)
+	return k, status
+}
 
 func keyRequest(t *testing.T, mux http.Handler, method, suffix, body string, want int) string {
 	t.Helper()
@@ -149,6 +159,21 @@ func TestKeyWriteFailure(t *testing.T) {
 	wg.Wait()
 	if k, status := s.authorize(secret, false); status != 200 || k.Requests != 0 {
 		t.Fatal("failed write changed counter")
+	}
+}
+
+func TestKeyRenameFailureCleansTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := openKeys("")
+	s.path = filepath.Join(dir, "keys.json")
+	if err := os.Mkdir(s.path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if s.write() == nil {
+		t.Fatal("renamed over a directory")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 || files[0].Name() != "keys.json" {
+		t.Fatal("temporary key file left behind", err)
 	}
 }
 

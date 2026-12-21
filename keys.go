@@ -250,43 +250,53 @@ func (s *keyStore) save(hash string, k virtualKey) error {
 	return nil
 }
 
+func (s *keyStore) diskKeys() any {
+	// Rotation persists the new grace period before publishing its alias.
+	for _, k := range s.keys {
+		if k.previousHash != "" {
+			saved := make(map[string]diskKey, len(s.keys))
+			for hash, key := range s.keys {
+				saved[hash] = diskKey{key, key.previousHash}
+			}
+			return saved
+		}
+	}
+	return s.keys
+}
+
 func (s *keyStore) write() error {
 	f, err := os.CreateTemp(filepath.Dir(s.path), ".keys-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	saved := make(map[string]diskKey, len(s.keys))
-	for hash, k := range s.keys {
-		saved[hash] = diskKey{k, k.previousHash}
-	}
-	err = json.NewEncoder(f).Encode(saved)
+	err = json.NewEncoder(f).Encode(s.diskKeys())
 	if err == nil {
 		err = f.Sync()
 	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
-	if err != nil {
-		return err
+	if err == nil {
+		err = os.Rename(f.Name(), s.path)
 	}
-	return os.Rename(f.Name(), s.path)
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
 
-func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
-	return s.authorizePeer(secret, charge, netip.Addr{})
-}
-
-func (s *keyStore) authorizePeer(secret string, charge bool, peer netip.Addr) (virtualKey, int) {
+func (s *keyStore) authorizeRequest(secret string, charge bool, peer netip.Addr) (virtualKey, string, int) {
 	if !strings.HasPrefix(secret, virtualPrefix) {
-		return virtualKey{}, 401
+		return virtualKey{}, "", 401
 	}
 	hash := keyDigest(secret)
 	if !charge || s.path == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		now := time.Now()
-		return s.checkKey(s.resolve(hash, now), charge, now, peer)
+		hash = s.resolve(hash, now)
+		k, status := s.checkKey(hash, charge, now, peer)
+		return k, hash, status
 	}
 
 	// The first arrival during a write leads the next batch, with no timer or background worker.
@@ -305,7 +315,7 @@ func (s *keyStore) authorizePeer(secret string, charge bool, peer netip.Addr) (v
 	} else {
 		<-done
 	}
-	return q.key, q.status
+	return q.key, q.hash, q.status
 }
 
 func (s *keyStore) commitCharges() {

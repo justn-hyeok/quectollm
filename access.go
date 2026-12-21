@@ -62,7 +62,7 @@ func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
 				break
 			}
 		}
-		key, status := keys.authorizePeer(apiKey(r), r.Method == "POST", peer)
+		key, hash, status := keys.authorizeRequest(apiKey(r), r.Method == "POST", peer)
 		if status != http.StatusOK {
 			if status == 401 {
 				w.Header().Set("WWW-Authenticate", "Bearer")
@@ -72,7 +72,7 @@ func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
 			return
 		}
 		if r.Method == "POST" {
-			defer keys.release(keyDigest(apiKey(r)), key.ID)
+			defer keys.release(hash, key.ID)
 		}
 		api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyScope{}, key)))
 	}))
