@@ -116,7 +116,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		preferred, _ := r.Context().Value(scheduledProvider{}).(string)
 		if preferred != "" && adaptive {
 			for i, t := range list {
-				if t.Provider == preferred && t.allowed(p) && !time.Now().Before(cooldown(t)) {
+				if t.Provider == preferred && !t.outage && t.allowed(p) && !time.Now().Before(cooldown(t)) {
 					copy(list[1:i+1], list[:i])
 					list[0] = t
 					break
@@ -145,8 +145,8 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			if attempts >= 8 {
 				break
 			}
-			if adaptive {
-				if attempts == 0 && t.Provider == preferred {
+			if adaptive || (model == "free" && t.outage) {
+				if attempts == 0 && t.Provider == preferred && !t.outage {
 					reason = model + " · 시간대 우선"
 				} else if info := t.rankReason(); info != "" {
 					if attempts == 0 {

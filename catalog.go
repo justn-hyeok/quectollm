@@ -12,6 +12,7 @@ import (
 )
 
 type Target struct {
+	outage    bool
 	rank      routeRank
 	rates     *rates
 	Provider  string   `json:"-"`
@@ -23,11 +24,12 @@ type Target struct {
 }
 
 type provider struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Enabled bool     `json:"enabled"`
-	Note    string   `json:"note"`
-	Models  []Target `json:"models"`
+	ServiceStatus string   `json:"service_status,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Enabled       bool     `json:"enabled"`
+	Note          string   `json:"note"`
+	Models        []Target `json:"models"`
 }
 type catalog struct {
 	quotas         map[string][]quota
@@ -92,6 +94,7 @@ func (current *catalogStore) refresh(freeOnly bool) {
 		if key == "" {
 			continue
 		}
+		wg.Go(func() { p.ServiceStatus = readServiceStatus(spec) })
 		if !freeOnly && spec.quotaURL != "" {
 			wg.Go(func() { limits[i] = readQuota(p.ID, key) })
 		}

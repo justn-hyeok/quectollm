@@ -972,11 +972,12 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured,lo
     const service=add(head,'div','','service')
     add(service,'h3',p.name)
     if(statusPages[p.id]){
-      const link=add(service,'a','서비스 상태 ↗')
+      const label={operational:'정상',degraded:'일부 영향',outage:'장애 · 후순위',unknown:'상태 미확인'}[p.service_status] || '서비스 상태'
+      const link=add(service,'a',label+' ↗')
       link.href=statusPages[p.id]
       link.target='_blank'
       link.rel='noopener noreferrer'
-      link.setAttribute('aria-label',p.name+' 서비스 상태 (새 탭)')
+      link.setAttribute('aria-label',p.name+' 서비스 상태 '+label+' (새 탭)')
     }
     add(head,'span',p.enabled?'활성':'비활성',p.enabled?'tag ok':'tag')
     const models=p.models||[]

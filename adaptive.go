@@ -66,6 +66,12 @@ func (r routeRank) score() float64 {
 
 func (t Target) rankReason() string {
 	info := t.rank.summary()
+	if t.outage {
+		if info == "" {
+			return "공식 장애 · 후순위"
+		}
+		return "공식 장애 · 후순위 · " + info
+	}
 	if t.Tier > 0 && t.rank.limit == nil {
 		if info == "" {
 			return "잔여량 미확인"

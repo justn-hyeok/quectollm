@@ -46,6 +46,12 @@ func routeCandidates(targets []Target, model, path string, log *journal) []Targe
 			}
 			return a.Tier - b.Tier
 		}
+		if (adaptive || model == "free") && a.outage != b.outage {
+			if a.outage {
+				return 1
+			}
+			return -1
+		}
 		if !adaptive {
 			return 0
 		}
@@ -62,7 +68,7 @@ func routeCandidates(targets []Target, model, path string, log *journal) []Targe
 		seen := map[string]bool{}
 		first := 0
 		for i, t := range list {
-			if i > 0 && t.Tier != list[i-1].Tier {
+			if i > 0 && (t.Tier != list[i-1].Tier || t.outage != list[i-1].outage) {
 				clear(seen)
 				first = i
 			}
@@ -111,6 +117,7 @@ func (c *catalog) prepare() {
 			return t.Tier > 0 && (c.freeOnly || exhausted)
 		})
 		for i := range p.Models {
+			p.Models[i].outage = p.ServiceStatus == "outage"
 			if p.Models[i].Tier > 0 {
 				p.Models[i].rank = routeRank{limit: limit}
 			}

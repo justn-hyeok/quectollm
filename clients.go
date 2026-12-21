@@ -223,7 +223,7 @@ func (c *localClient) read(name string, f clientFilter) (any, error) {
 		}
 		providers := map[string]any{}
 		for _, p := range state.Providers {
-			providers[p.ID] = map[string]any{"enabled": p.Enabled, "models": len(p.Models), "locked": slices.Contains(state.Locked, p.ID)}
+			providers[p.ID] = map[string]any{"enabled": p.Enabled, "service_status": p.ServiceStatus, "models": len(p.Models), "locked": slices.Contains(state.Locked, p.ID)}
 		}
 		return map[string]any{"providers": providers, "demo": state.Demo, "free_only": state.FreeOnly}, nil
 	case "models":
