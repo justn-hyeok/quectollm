@@ -42,3 +42,24 @@ func TestRouteCandidates(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteCandidateStorage(t *testing.T) {
+	targets := make([]Target, 130)
+	for i := range targets {
+		targets[i] = Target{Provider: "go", Model: "other"}
+	}
+	targets[0].Model = "nested/model"
+	targets[0].Key = "test"
+	direct := routeCandidates(targets, "go/nested/model", chat, nil)
+	if len(direct) != 1 || cap(direct) >= len(targets) {
+		t.Fatal("direct model reserved the full catalog")
+	}
+	list := routeCandidates(targets, "auto", chat, nil)
+	if len(list) != len(targets) {
+		t.Fatal("incomplete candidates")
+	}
+	releaseCandidates(list)
+	if targets[0].Key == "" || direct[0].Key == "" {
+		t.Fatal("catalog or direct selection aliased recycled candidates")
+	}
+}

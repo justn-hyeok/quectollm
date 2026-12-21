@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
-func (t Target) accepts(model, path string) bool {
+func (t *Target) accepts(model, path string) bool {
 	if t.Endpoints == nil {
 		if path != "chat/completions" {
 			return false
@@ -24,18 +26,39 @@ func (t Target) accepts(model, path string) bool {
 	case "free":
 		return t.Tier == 0
 	default:
-		return model == t.Model || model == t.Provider+"/"+t.Model
+		if model == t.Model {
+			return true
+		}
+		provider, id, ok := strings.Cut(model, "/")
+		return ok && provider == t.Provider && id == t.Model
 	}
 }
 
+var candidateBuffers sync.Pool
+
+func releaseCandidates(list []Target) {
+	if cap(list) == 0 || cap(list) > 512 {
+		return
+	}
+	// Targets contain provider credentials and pointers into the catalog.
+	clear(list)
+	candidateBuffers.Put(list[:0])
+}
+
 func routeCandidates(targets []Target, model, path string, log *journal) []Target {
-	list := make([]Target, 0, len(targets))
-	for _, t := range targets {
-		if t.accepts(model, path) {
-			list = append(list, t)
+	adaptive := model == "auto" || model == "quality"
+	var list []Target
+	if adaptive || model == "free" {
+		list, _ = candidateBuffers.Get().([]Target)
+		if cap(list) < len(targets) {
+			list = make([]Target, 0, len(targets))
 		}
 	}
-	adaptive := model == "auto" || model == "quality"
+	for i := range targets {
+		if targets[i].accepts(model, path) {
+			list = append(list, targets[i])
+		}
+	}
 	if adaptive {
 		rankTargets(list, log.recentEvents(), path, time.Now())
 	}

@@ -137,6 +137,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		session := conversation(r, p, salt)
 		trace := newTrace(r, model, path, session, salt)
 		list := policy.candidates(all, model, path, log, key, est, trace.Session)
+		if adaptive || model == "free" {
+			defer releaseCandidates(list)
+		}
 		w.Header().Set("X-Quecto-Request-ID", trace.RequestID)
 		cap := log.begin(body)
 		cacheable := key.ID != "" && !changed && policy.cacheable(r, body)

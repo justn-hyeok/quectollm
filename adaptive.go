@@ -120,7 +120,8 @@ func rankTargets(out []Target, history []event, path string, now time.Time) {
 	}
 	observed := make(map[rankGroup]*samples)
 	cutoff := now.Add(-time.Hour)
-	for _, e := range history {
+	for i := range history {
+		e := &history[i]
 		if e.CacheHit || e.Endpoint != path || e.Status < 200 || e.Status >= 300 {
 			continue
 		}
