@@ -185,6 +185,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			}
 
 			scope := budgetScope{t.Provider, t.Tier == 0}
+			if _, limited := key.ModelLimits[id]; limited {
+				scope.provider = id
+			}
 			price := est.price(t)
 			if rejected, ok := denied[scope]; ok && price >= rejected {
 				continue

@@ -35,7 +35,7 @@ func TestGatewayPolicyEndToEnd(t *testing.T) {
 	defer logs.db.Close()
 	keys, _ := openKeys("")
 	var current catalogStore
-	current.Store(&catalog{targets: []Target{{Provider: "command", Model: "hidden", Base: up.URL}, {Provider: "go", Model: "unknown", Tier: 1, Base: up.URL}, {Provider: "go", Model: "small", Tier: 1, Base: up.URL}}})
+	current.Store(&catalog{targets: []Target{{Provider: "command", Model: "hidden", Base: up.URL}, {Provider: "go", Model: "unknown", Tier: 1, Base: up.URL}, {Provider: "go", Model: "capped", Tier: 1, Base: up.URL}, {Provider: "go", Model: "small", Tier: 1, Base: up.URL}}})
 	h := current.routes("", remoteOptions{keys: keys, logs: logs})
 	var issued struct{ Secret string }
 	call := func(path, body string, want int) string {
@@ -62,14 +62,18 @@ func TestGatewayPolicyEndToEnd(t *testing.T) {
 		t.Fatal("defaults")
 	}
 	save := func(want int) { b, _ := json.Marshal(p); call("admin/policy", string(b), want) }
-	p.Groups = []modelGroup{{"work", []string{"command/hidden", "go/unknown", "go/small"}}}
-	p.Rates = []priceRule{{"go/small", 1, 2, 0}}
+	p.Groups = []modelGroup{{"work", []string{"command/hidden", "go/unknown", "go/capped", "go/small"}}}
+	p.Rates = []priceRule{{"go/capped", 1, 2, 0}, {"go/small", 1, 2, 0}}
+	p.SharedBudgets = map[string]sharedBudget{"dev": {Tokens: 1000}}
 	p.Privacy = "block"
 	p.Patterns = []string{"["}
 	save(400)
 	p.Patterns = []string{"privateword"}
 	save(200)
-	if json.Unmarshal([]byte(call("admin/keys", `{"name":"test","providers":["go"],"daily_usd":1,"daily_tokens":100,"privacy":"off"}`, 201)), &issued) != nil {
+	call("admin/keys", `{"name":"bad","shared_budget":"missing"}`, 400)
+	call("admin/keys", `{"name":"bad","model_limits":{"go/capped":{"rpm":-1}}}`, 400)
+	call("admin/keys", `{"name":"bad","extra_tokens":10,"daily_tokens":50}`, 400)
+	if json.Unmarshal([]byte(call("admin/keys", `{"name":"test","providers":["go"],"shared_budget":"dev","model_limits":{"go/capped":{"tpm":1}},"daily_usd":1,"daily_tokens":100,"privacy":"off"}`, 201)), &issued) != nil {
 		t.Fatal("issue")
 	}
 	models := call("v1/models", "", 200)
