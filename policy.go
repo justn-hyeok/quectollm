@@ -25,6 +25,10 @@ type priceRule struct {
 	Output float64 `json:"output"`
 	Cached float64 `json:"cached"`
 }
+type sharedBudget struct {
+	Tokens int64   `json:"tokens"`
+	USD    float64 `json:"usd"`
+}
 type gatewayPolicy struct {
 	Groups        []modelGroup     `json:"groups"`
 	Rates         []priceRule      `json:"rates"`
@@ -40,8 +44,11 @@ type gatewayPolicy struct {
 	ErrorMinutes  int              `json:"error_minutes"`
 	ErrorCount    int              `json:"error_count"`
 	SlowMS        int              `json:"slow_ms"`
-	rules         []*regexp.Regexp
-	prices        map[string]*rates
+
+	SharedBudgets map[string]sharedBudget `json:"shared_budgets,omitempty"`
+
+	rules  []*regexp.Regexp
+	prices map[string]*rates
 }
 
 var baseline = &gatewayPolicy{Groups: []modelGroup{}, Rates: []priceRule{}, ProviderPools: map[string]int64{}, Patterns: []string{}, Privacy: "off", Strategy: "default", Attempts: 8, RPM: 60, OutputReserve: 4096, WarnPct: 80, StatusMinutes: 5, ErrorMinutes: 5, ErrorCount: 3, SlowMS: 5000}
@@ -85,6 +92,11 @@ func (p *gatewayPolicy) prepare() error {
 	for id, n := range p.ProviderPools {
 		if sourceFor(id).id == "" || n < 0 || n > 9007199254740991 {
 			return errors.New("공급자별 월 토큰 총량을 확인하세요.")
+		}
+	}
+	for name, b := range p.SharedBudgets {
+		if !groupName.MatchString(name) || b.Tokens < 0 || b.Tokens > 9007199254740991 || b.USD < 0 || b.USD > 1e9 || b == (sharedBudget{}) {
+			return errors.New("공유 예산 이름은 영문 소문자·숫자·밑줄·하이픈 1~64자입니다. 월 토큰이나 USD 한도를 하나 이상 지정하세요.")
 		}
 	}
 	p.prices = map[string]*rates{}

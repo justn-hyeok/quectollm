@@ -246,14 +246,18 @@ func (s *policyStore) hold(p *gatewayPolicy, k virtualKey, t Target, e estimate)
 			return nil, 429
 		}
 	}
+	budget := p.SharedBudgets[k.SharedBudget]
+	if k.SharedBudget != "" && budget == (sharedBudget{}) {
+		return nil, 429
+	}
 	cost := e.price(t)
 	if math.IsInf(cost, 1) {
-		if k.DailyUSD > 0 || k.WeeklyUSD > 0 || k.MonthlyUSD > 0 {
+		if k.DailyUSD > 0 || k.WeeklyUSD > 0 || k.MonthlyUSD > 0 || budget.USD > 0 {
 			return nil, 429
 		}
 		cost = 0
 	}
-	return s.ledger.reserve(k, t.Provider, e.input+e.output, cost, t.Tier == 0, p.ProviderPools[t.Provider])
+	return s.ledger.reserve(k, t.Provider, e.input+e.output, cost, t.Tier == 0, ledgerLimits{pool: p.ProviderPools[t.Provider], budget: budget, model: t.Provider + "/" + t.Model})
 }
 
 func settleUsage(settle func(int64, float64), trace event) {

@@ -393,9 +393,21 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <p id="budgetStatus" role="status"></p>
 <div id="keyBudgets"></div>
 <div class="pair">
+<label>임시 증액 (토큰)<input type="number" min="0" max="9007199254740991" required id="extraTokens"></label>
+<label>증액 만료 · 기기 현지 시각<input type="datetime-local" step="1" id="extraUntil"></label>
+</div>
+<p>만료 전까지 설정된 일·주·월 토큰 상한을 각각 높입니다. 기간이 갱신돼도 만료일까지 적용됩니다. 다른 상한은 유지됩니다.</p>
+<label>공유 월 예산<select id="sharedBudget"></select></label>
+<p id="sharedHint"></p>
+<div class="pair">
 <label>예산 알림 (%)<input type="number" id="keyWarn" min="0" max="100" required><small id="warnHint"></small></label>
 <label>예산 초과 시<select id="overflow"><option value="block">요청 차단</option><option value="free">무료 모델만 허용</option></select></label>
 </div></div></details>
+<details class="policyBlock" id="modelLimitBlock">
+<summary>모델별 한도<small id="modelLimitSummary"></small></summary>
+<div><p>공급자/모델별로 요청과 토큰을 제한합니다. 0은 무제한이며 실제 시도한 모델마다 요청 1회를 셉니다.</p>
+<div id="modelLimits" class="ruleList"></div><button id="addModelLimit">+ 모델 한도 추가</button></div>
+</details>
 <details class="policyBlock" id="providerBlock">
 <summary>공급자별 배정과 잔여량 보호<small id="providerSummary"></small></summary>
 <div>
@@ -434,6 +446,11 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <div id="policyRouting" class="inputs"></div>
 <div id="policyLimits" class="inputs"></div>
 <p>분당 요청 수는 새 키에만 적용됩니다. 예산 알림 0은 꺼짐입니다. 최대 출력이 지정되지 않은 요청에는 예약 토큰으로 예상 사용량을 계산합니다.</p>
+<details class="policyBlock">
+<summary>공유 월 예산<small id="budgetCount"></small></summary>
+<div><p>가상 키의 기간별 한도에서 같은 예산을 선택한 키끼리 합산합니다. 0은 무제한입니다. 이름을 바꾸거나 삭제하면 이전 이름을 쓰는 키는 설정을 고칠 때까지 차단됩니다.</p>
+<div id="policyBudgets" class="ruleList"></div><button id="addShared">+ 공유 예산 추가</button></div>
+</details>
 <details class="policyBlock">
 <summary>공급자별 월 토큰 총량</summary>
 <div><p>모든 가상 키가 함께 쓰는 월 상한입니다. 0은 무제한이지만 배정률이 있는 키는 해당 공급자를 쓸 수 없습니다.</p><div id="policyPools" class="pair"></div></div>
@@ -868,7 +885,50 @@ function providerMap(field){
   const entries=providerChecks.map(({value:id})=>[id,val(field+'-'+id)])
   return Object.fromEntries(entries.filter(([,n])=>n>0))
 }
+function localInput(value){
+  const date=new Date(value)
+  return value && Number.isFinite(+date)?new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,19):''
+}
+function modelLimitRow(id='',limit={},usage){
+  const item=add(el('modelLimits'),'div','')
+  const line=add(item,'div','','row')
+  const input=textField(line,'모델',id,true)
+  removeButton(line,item,'모델 한도')
+  const fields=add(item,'div','','inputs')
+  numeric(fields,'분당 요청 수','',limit.rpm)
+  numeric(fields,'분당 토큰','',limit.tpm)
+  numeric(fields,'월 토큰','',limit.monthly_tokens)
+  if(usage){
+    const note=add(item,'small','')
+    input.oninput=()=>{
+      const used=usage.models?.[input.value]
+      note.textContent=used?'이번 분 '+used.rpm+'회 · '+number.format(used.tpm)+' 토큰 / 이번 달 '+number.format(used.monthly_tokens)+' 토큰':''
+    }
+    input.oninput()
+  }
+  return input
+}
 function keyLimits(k,policy,usage){
+  el('policyModels').replaceChildren(...modelList.map(m=>new Option('',m.provider+'/'+m.id)))
+  el('modelLimits').replaceChildren()
+  for(const [id,limit] of Object.entries(k.model_limits||{}))modelLimitRow(id,limit,usage)
+  el('addModelLimit').onclick=()=>{modelLimitRow('',{},usage).focus();keySummaries()}
+  el('extraTokens').value=k.extra_tokens||0
+  el('extraUntil').value=localInput(k.extra_until)
+  const shared=el('sharedBudget')
+  shared.replaceChildren(new Option('사용 안 함',''))
+  for(const name of Object.keys(policy.shared_budgets||{}).sort())shared.add(new Option(name,name))
+  if(k.shared_budget&&!Object.hasOwn(policy.shared_budgets||{},k.shared_budget))shared.add(new Option(k.shared_budget+' · 삭제됨',k.shared_budget))
+  shared.value=k.shared_budget||''
+  shared.onchange=()=>{
+    const name=shared.value
+    const b=policy.shared_budgets?.[name], used=usage?.shared?.[name]
+    const missing=name&&!b
+    shared.setCustomValidity(missing?'공유 예산을 다시 선택하세요.':'')
+    el('sharedHint').textContent=missing?'삭제된 예산으로 요청이 차단됩니다.':!b?'기본 정책에서 여러 키가 함께 쓸 예산을 만드세요.':
+      '월 상한 '+(b.tokens?number.format(b.tokens)+' 토큰':'토큰 무제한')+' · '+(b.usd?'$'+b.usd:'비용 무제한')+(usage?' / 전체 사용 '+number.format(used?.tokens||0)+' 토큰 · $'+(used?.usd||0):'')
+  }
+  shared.onchange()
   el('rpm').value=k.rpm??policy.rpm
   for(const field of ['limit','tpm','concurrent'])el(field).value=k[field]??0
   el('keyWarn').value=k.warn_pct??0
@@ -912,6 +972,8 @@ function keyLimits(k,policy,usage){
   keySummaries()
 }
 function keySummaries(){
+  el('modelLimitSummary').textContent=el('modelLimits').childElementCount?el('modelLimits').childElementCount+'개':''
+  el('extraUntil').required=val('extraTokens')>0
   const strategy=el('keystrategy').value
   el('routeSummary').textContent=strategy!=='default'?strategies[strategy]:'기본 정책'
   el('providerSummary').textContent=perProvider.some(([field])=>Object.keys(providerMap(field)).length)?'설정됨':''
@@ -932,14 +994,13 @@ function openKey(button,k={}){
     el('keyName').value=k.name||''
     el('keyOwner').value=k.owner||''
     el('keyProject').value=k.project||''
-    const expiry=new Date(k.expires)
-    el('expires').value=k.expires && Number.isFinite(+expiry)?new Date(+expiry-expiry.getTimezoneOffset()*60000).toISOString().slice(0,19):''
+    el('expires').value=localInput(k.expires)
     for(const input of providerChecks)input.checked=k.providers?.includes(input.value)||false
     el('allowedModels').value=(k.models||[]).join(', ')
     el('budgetStatus').textContent=usage?'현재 1분간 '+number.format(usage.minute?.tokens||0)+' 토큰 사용':editID?'사용량 조회 실패 · 설정은 수정할 수 있습니다.':''
     keyLimits(k,policy,usage)
     el('keyReset').onclick=()=>{
-      if(!confirm('만료 시각과 접근 범위는 유지하고 한도와 라우팅 설정을 기본값으로 되돌릴까요? 저장해야 반영됩니다.'))return
+      if(!confirm('키 만료 시각과 접근 범위는 유지하고 한도·임시 증액·공유 예산 연결·라우팅을 초기화할까요? 저장해야 반영됩니다.'))return
       keyLimits({},policy,usage)
       el('createStatus').textContent='기본값을 불러왔습니다. 저장하면 기존 한도가 해제될 수 있습니다.'
     }
@@ -974,6 +1035,27 @@ el('createKey').onclick=()=>{
   }
   for(const [prefix] of periods)for(const unit of ['tokens','usd'])body[prefix+'_'+unit]=val(prefix+'_'+unit)
   for(const [field] of perProvider)body[field]=providerMap(field)
+  body.shared_budget=el('sharedBudget').value
+  body.extra_tokens=val('extraTokens')
+  if(body.extra_tokens){
+    if(!el('extraUntil').value || !periods.some(([prefix])=>body[prefix+'_tokens'])){
+      el('budgetBlock').open=true
+      el('createStatus').textContent='임시 증액에는 만료 시각과 일·주·월 토큰 한도 중 하나가 필요합니다.'
+      return
+    }
+    body.extra_until=new Date(el('extraUntil').value).toISOString()
+  }
+  body.model_limits=Object.create(null)
+  for(const item of el('modelLimits').children){
+    const [model,rpm,tpm,month]=item.querySelectorAll('input')
+    if(body.model_limits[model.value]||!(rpm.valueAsNumber||tpm.valueAsNumber||month.valueAsNumber)){
+      el('modelLimitBlock').open=true
+      model.focus()
+      el('createStatus').textContent='모델은 중복될 수 없으며 한도를 하나 이상 입력해야 합니다.'
+      return
+    }
+    body.model_limits[model.value]={rpm:rpm.valueAsNumber,tpm:tpm.valueAsNumber,monthly_tokens:month.valueAsNumber}
+  }
   runAdmin(el('createStatus'),fields,async()=>{
     const data=await admin(editID?'keys/'+encodeURIComponent(editID):'keys',editID?'PUT':'POST',body)
     el('newKeyDialog').close()
@@ -995,7 +1077,7 @@ const policyNumbers=[
 const policyDialog=el('policyDialog')
 function policyCounts(){
   el('addPattern').disabled=el('policyPatterns').childElementCount>=16
-  for(const section of ['Group','Rate','Pattern']){
+  for(const section of ['Group','Rate','Pattern','Budget']){
     const count=el('policy'+section+'s').childElementCount
     el(section.toLowerCase()+'Count').textContent=count?count+'개':''
   }
@@ -1014,8 +1096,10 @@ function removeButton(line,item,label){
   const remove=add(line,'button','삭제','remove')
   remove.setAttribute('aria-label',label+' 삭제')
   remove.onclick=()=>{
+    const modelLimit=item.parentElement===el('modelLimits')
     item.remove()
-    policyCounts()
+    if(modelLimit)keySummaries()
+    else policyCounts()
   }
 }
 function groupRow(group={}){
@@ -1058,7 +1142,21 @@ function patternRow(pattern=''){
   removeButton(line,item,'패턴')
   return input
 }
+function sharedRow(id='',budget={}){
+  const item=add(el('policyBudgets'),'div','')
+  const line=add(item,'div','','row')
+  const name=textField(line,'예산 이름 · 영문 소문자, 숫자, - 또는 _',id)
+  name.maxLength=64
+  name.pattern='[a-z0-9_\\-]+'
+  removeButton(line,item,'공유 예산')
+  const fields=add(item,'div','','pair')
+  numeric(fields,'월 토큰','',budget.tokens)
+  numeric(fields,'월 예산 (USD)','',budget.usd,0,1e9,'any')
+  return name
+}
 function fillPolicy(p){
+  el('policyBudgets').replaceChildren()
+  for(const [name,budget] of Object.entries(p.shared_budgets||{}))sharedRow(name,budget)
   routingFields('policy',p)
   for(const id of ['policyPools','policyLimits','policyHealth','policyGroups','policyRates','policyPatterns'])el(id).replaceChildren()
   for(const [i,[field,label,min,max]] of policyNumbers.entries()){
@@ -1070,7 +1168,7 @@ function fillPolicy(p){
   for(const pattern of p.patterns||[])patternRow(pattern)
   policyCounts()
 }
-for(const [id,create] of [['addGroup',groupRow],['addRate',rateRow],['addPattern',patternRow]]){
+for(const [id,create] of [['addShared',sharedRow],['addGroup',groupRow],['addRate',rateRow],['addPattern',patternRow]]){
   el(id).onclick=()=>{create().focus();policyCounts()}
 }
 for(const button of document.querySelectorAll('[data-policy]')){
@@ -1087,7 +1185,7 @@ for(const button of document.querySelectorAll('[data-policy]')){
   })
 }
 el('policyReset').onclick=()=>{
-  if(!confirm('모델 그룹·단가·추가 패턴·총량 설정을 지우고 기본값으로 되돌릴까요? 저장해야 반영됩니다.'))return
+  if(!confirm('공유 예산·모델 그룹·단가·추가 패턴·총량 설정을 지우고 기본값으로 되돌릴까요? 저장해야 반영됩니다.'))return
   fillPolicy(policyDefaults)
   el('policyError').textContent='기본값을 불러왔습니다. 저장하면 적용됩니다.'
 }
@@ -1099,6 +1197,17 @@ el('policySave').onclick=()=>{
   const p={attempts:val('policyattempts'),strategy:el('policystrategy').value,privacy:el('policyprivacy').value,
     provider_pools:providerMap('provider_pools'),groups:[],rates:[],patterns:[]}
   for(const [field] of policyNumbers)p[field]=val('policy-'+field)
+  p.shared_budgets=Object.create(null)
+  for(const item of el('policyBudgets').children){
+    const [name,tokens,usd]=item.querySelectorAll('input')
+    if(p.shared_budgets[name.value]||!(tokens.valueAsNumber||usd.valueAsNumber)){
+      item.closest('details').open=true
+      name.focus()
+      el('policyError').textContent='공유 예산 이름은 중복될 수 없으며 한도를 하나 이상 입력해야 합니다.'
+      return
+    }
+    p.shared_budgets[name.value]={tokens:tokens.valueAsNumber,usd:usd.valueAsNumber}
+  }
   for(const item of el('policyGroups').children){
     const [name,...models]=[...item.querySelectorAll('input')].map(i=>i.value.trim())
     if(!models.length || new Set(models).size!==models.length || p.groups.some(g=>g.name===name)){

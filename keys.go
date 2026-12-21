@@ -19,6 +19,12 @@ import (
 
 const virtualPrefix = "qllm_"
 
+type modelLimit struct {
+	RPM           int64 `json:"rpm"`
+	TPM           int64 `json:"tpm"`
+	MonthlyTokens int64 `json:"monthly_tokens"`
+}
+
 type virtualKey struct {
 	Owner          string             `json:"owner,omitempty"`
 	Project        string             `json:"project,omitempty"`
@@ -47,9 +53,15 @@ type virtualKey struct {
 	Strategy       string             `json:"strategy,omitempty"`
 	Attempts       int                `json:"attempts,omitempty"`
 	Privacy        string             `json:"privacy,omitempty"`
-	active         int
-	minute         int64
-	count          int
+
+	ModelLimits  map[string]modelLimit `json:"model_limits,omitempty"`
+	SharedBudget string                `json:"shared_budget,omitempty"`
+	ExtraTokens  int64                 `json:"extra_tokens,omitempty"`
+	ExtraUntil   string                `json:"extra_until,omitempty"`
+
+	active int
+	minute int64
+	count  int
 }
 
 func (k virtualKey) valid() bool {
@@ -68,6 +80,22 @@ func (k virtualKey) valid() bool {
 		!slices.Contains([]string{"", "default", "cost", "speed", "cache"}, k.Strategy) ||
 		!slices.Contains([]string{"", "off", "mask", "block"}, k.Privacy) {
 		return false
+	}
+	if k.SharedBudget != "" && !groupName.MatchString(k.SharedBudget) {
+		return false
+	}
+	if k.ExtraTokens < 0 || k.ExtraTokens > 9007199254740991 || (k.ExtraUntil == "") != (k.ExtraTokens == 0) {
+		return false
+	}
+	if k.ExtraTokens > 0 {
+		if _, err := time.Parse(time.RFC3339, k.ExtraUntil); err != nil || max(k.DailyTokens, k.WeeklyTokens, k.MonthlyTokens) == 0 {
+			return false
+		}
+	}
+	for id, m := range k.ModelLimits {
+		if !modelPath(id) || min(m.RPM, m.TPM, m.MonthlyTokens) < 0 || max(m.RPM, m.TPM, m.MonthlyTokens) > 9007199254740991 || m == (modelLimit{}) {
+			return false
+		}
 	}
 	for _, limits := range []map[string]float64{k.ReservePct, k.SharePct} {
 		for id, pct := range limits {
@@ -327,6 +355,9 @@ func (s *keyStore) readKeySettings(w http.ResponseWriter, r *http.Request, id st
 	}
 	k := in.virtualKey
 	k.Name, k.Owner, k.Project = strings.TrimSpace(k.Name), strings.TrimSpace(k.Owner), strings.TrimSpace(k.Project)
+	if k.SharedBudget != "" && (s.defaults == nil || s.defaults().SharedBudgets[k.SharedBudget] == (sharedBudget{})) {
+		return virtualKey{}, false
+	}
 	return k, k.valid()
 }
 

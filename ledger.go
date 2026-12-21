@@ -55,21 +55,34 @@ func nanoUSD(v float64) int64 {
 	return max(1, int64(math.Round(v*1e9)))
 }
 
-func (l *ledger) reserve(k virtualKey, provider string, tokens int64, usd float64, free bool, pool ...int64) (func(int64, float64), int) {
-	if l == nil || k.ID == "" || provider == "" || tokens < 0 || nanoUSD(usd) < 0 || len(pool) > 1 {
+type ledgerLimits struct {
+	model  string
+	pool   int64
+	budget sharedBudget
+}
+
+func (l *ledger) reserve(k virtualKey, provider string, tokens int64, usd float64, free bool, route ledgerLimits) (func(int64, float64), int) {
+	if l == nil || k.ID == "" || provider == "" || tokens < 0 || nanoUSD(usd) < 0 {
 		return nil, 503
-	}
-	var shared int64
-	if len(pool) == 1 {
-		shared = pool[0]
 	}
 	if free {
 		usd = 0
 	}
-	p := periodStarts(l.now())
+	now := l.now()
+	if k.ExtraTokens > 0 {
+		until, _ := time.Parse(time.RFC3339, k.ExtraUntil)
+		if now.Before(until) {
+			for _, limit := range []*int64{&k.DailyTokens, &k.WeeklyTokens, &k.MonthlyTokens} {
+				if *limit > 0 {
+					*limit += min(k.ExtraTokens, math.MaxInt64-*limit)
+				}
+			}
+		}
+	}
+	p := periodStarts(now)
 	hold := nanoUSD(usd)
 	apply := func(dt, dn int64, reserving bool) int {
-		warn, status := l.apply(k, provider, p, dt, dn, free, shared, reserving)
+		warn, status := l.apply(k, provider, p, dt, dn, free, route, reserving)
 		if l.notify != nil {
 			if status != 200 && !reserving {
 				l.notify("budget_settlement_failed", k.ID)
@@ -103,7 +116,7 @@ func (l *ledger) reserve(k virtualKey, provider string, tokens int64, usd float6
 	}, 200
 }
 
-func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, free bool, shared int64, reserving bool) (bool, int) {
+func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, free bool, route ledgerLimits, reserving bool) (bool, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	tx, err := l.db.Begin()
@@ -114,22 +127,26 @@ func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, f
 	now := l.now()
 	purge := !now.Before(l.purgeAt)
 	if purge {
-		if _, err = tx.Exec("DELETE FROM budget_usage WHERE start < ? OR (scope='minute' AND start < ?)", now.AddDate(0, 0, -35).Unix(), now.Add(-24*time.Hour).Unix()); err != nil {
+		if _, err = tx.Exec("DELETE FROM budget_usage WHERE start < ? OR ((scope='minute' OR scope LIKE 'tpm:%' OR scope LIKE 'rpm:%') AND start < ?)", now.AddDate(0, 0, -35).Unix(), now.Add(-24*time.Hour).Unix()); err != nil {
 			return false, 503
 		}
 	}
 
 	// A settlement applies to the original windows, even if a stream crosses midnight.
-	rows, err := tx.Query(`INSERT INTO budget_usage (owner,scope,start,tokens,nanos) VALUES
- (?1,'minute',?2,max(0,?6),max(0,?7)),
- (?1,'day',?3,max(0,?6),max(0,?7)),
- (?1,'week',?4,max(0,?6),max(0,?7)),
- (?1,'month',?5,max(0,?6),max(0,?7)),
- (?1,?8,?5,max(0,?6),0),
- ('',?8,?5,max(0,?6),0)
+	model := k.ModelLimits[route.model]
+	rows, err := tx.Query(`WITH windows(owner,scope,start) AS (VALUES
+ (?1,'minute',?2), (?1,'day',?3), (?1,'week',?4), (?1,'month',?5),
+ (?1,?8,?5), ('',?8,?5),
+ (?1,?9,?2), (?1,?10,?2), (?1,?11,?5), ('',?12,?5))
+ INSERT INTO budget_usage (owner,scope,start,tokens,nanos)
+ SELECT owner,scope,start,CASE WHEN scope=?9 THEN 1 ELSE max(0,?6) END,
+ CASE WHEN scope IN (?8,?9,?10,?11) THEN 0 ELSE max(0,?7) END
+ FROM windows WHERE scope!='shared:' AND (scope!=?9 OR ?13)
  ON CONFLICT(owner,scope,start) DO UPDATE SET
- tokens=tokens+?6,nanos=nanos+CASE WHEN scope=?8 THEN 0 ELSE ?7 END
- RETURNING owner,scope,tokens,nanos`, k.ID, p.minute, p.day, p.week, p.month, dt, dn, "provider:"+provider)
+ tokens=tokens+CASE WHEN scope=?9 THEN 1 ELSE ?6 END,
+ nanos=nanos+CASE WHEN scope IN (?8,?9,?10,?11) THEN 0 ELSE ?7 END
+ RETURNING owner,scope,tokens,nanos`, k.ID, p.minute, p.day, p.week, p.month, dt, dn, "provider:"+provider,
+		"rpm:"+route.model, "tpm:"+route.model, "model:"+route.model, "shared:"+k.SharedBudget, reserving)
 	if err != nil {
 		return false, 503
 	}
@@ -151,10 +168,18 @@ func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, f
 			limit, dollars = k.WeeklyTokens, k.WeeklyUSD
 		case "month":
 			limit, dollars = k.MonthlyTokens, k.MonthlyUSD
+		case "rpm:" + route.model:
+			limit = model.RPM
+		case "tpm:" + route.model:
+			limit = model.TPM
+		case "model:" + route.model:
+			limit = model.MonthlyTokens
+		case "shared:" + k.SharedBudget:
+			limit, dollars = route.budget.Tokens, route.budget.USD
 		default:
 			limit = k.ProviderTokens[provider]
 			if owner == "" {
-				limit = shared
+				limit = route.pool
 			}
 		}
 		if scope == "day" || scope == "week" || scope == "month" {
@@ -174,7 +199,11 @@ func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, f
 			threshold := float64(cap) * float64(k.WarnPct) / 100
 			return cap > 0 && float64(total-delta) < threshold && float64(total) >= threshold
 		}
-		if k.WarnPct > 0 && (crossed(t, dt, limit) || crossed(n, dn, capUSD)) {
+		delta := dt
+		if scope == "rpm:"+route.model {
+			delta = 1
+		}
+		if k.WarnPct > 0 && (crossed(t, delta, limit) || crossed(n, dn, capUSD)) {
 			warn = true
 		}
 	}
@@ -193,13 +222,16 @@ func (l *ledger) usage(id string) (map[string]any, error) {
 	}
 	p := periodStarts(l.now())
 	rows, err := l.db.Query(`SELECT owner,scope,tokens,nanos FROM budget_usage WHERE owner IN (?, '') AND
- ((scope='minute' AND start=?) OR (scope='day' AND start=?) OR (scope='week' AND start=?) OR ((scope='month' OR scope LIKE 'provider:%') AND start=?))`, id, p.minute, p.day, p.week, p.month)
+ (((scope='minute' OR scope LIKE 'rpm:%' OR scope LIKE 'tpm:%') AND start=?) OR (scope='day' AND start=?) OR (scope='week' AND start=?) OR
+ ((scope='month' OR scope LIKE 'provider:%' OR scope LIKE 'model:%' OR scope LIKE 'shared:%') AND start=?))`, id, p.minute, p.day, p.week, p.month)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	providers, pools := map[string]int64{}, map[string]int64{}
-	out := map[string]any{"providers": providers, "pools": pools}
+	models := map[string]modelLimit{}
+	shared := map[string]sharedBudget{}
+	out := map[string]any{"providers": providers, "pools": pools, "models": models, "shared": shared}
 	for _, scope := range []string{"minute", "day", "week", "month"} {
 		out[scope] = map[string]any{"tokens": int64(0), "usd": float64(0)}
 	}
@@ -209,13 +241,28 @@ func (l *ledger) usage(id string) (map[string]any, error) {
 		if err = rows.Scan(&owner, &scope, &tokens, &nanos); err != nil {
 			return nil, err
 		}
-		if provider, ok := strings.CutPrefix(scope, "provider:"); ok {
-			if owner == "" {
-				pools[provider] = tokens
-			} else {
-				providers[provider] = tokens
+		prefix, id, _ := strings.Cut(scope, ":")
+		switch prefix {
+		case "rpm", "tpm", "model":
+			v := models[id]
+			switch prefix {
+			case "rpm":
+				v.RPM = tokens
+			case "tpm":
+				v.TPM = tokens
+			case "model":
+				v.MonthlyTokens = tokens
 			}
-		} else {
+			models[id] = v
+		case "shared":
+			shared[id] = sharedBudget{tokens, float64(nanos) / 1e9}
+		case "provider":
+			if owner == "" {
+				pools[id] = tokens
+			} else {
+				providers[id] = tokens
+			}
+		default:
 			out[scope] = map[string]any{"tokens": tokens, "usd": float64(nanos) / 1e9}
 		}
 	}
