@@ -177,11 +177,17 @@ func (s *logStore) insert(e event, c *capture) error {
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if time.Now().After(s.nextPurge) {
 		if err = s.purge(s.days); err != nil {
+			s.mu.Unlock()
 			return err
 		}
+	}
+	// Keep body writes serialized with capture-mode changes.
+	if c == nil {
+		s.mu.Unlock()
+	} else {
+		defer s.mu.Unlock()
 	}
 	var blob []byte
 	if c != nil && c.generation == s.generation {
@@ -207,8 +213,16 @@ func (s *logStore) insert(e event, c *capture) error {
 			blob = s.box.Seal(nil, nil, data, []byte(e.RequestID))
 		}
 	}
-	_, err = s.db.Exec("INSERT INTO events VALUES(?,?,?,?,?,?)", at.UnixMilli(), e.KeyID, e.RequestID, e.Attempt, string(meta), blob)
-	return err
+	const insert = "INSERT INTO events VALUES(?,?,?,?,?,?)"
+	args := []any{at.UnixMilli(), e.KeyID, e.RequestID, e.Attempt, string(meta), blob}
+	if s.policy == nil {
+		_, err = s.db.Exec(insert, args...)
+		return err
+	}
+	return s.policy.ledger.write(func(tx *sql.Tx) error {
+		_, err := tx.Exec(insert, args...)
+		return err
+	})
 }
 
 func bodyCipher() (cipher.AEAD, error) {

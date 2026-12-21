@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"math"
 	"path/filepath"
 	"sync"
@@ -209,5 +210,84 @@ func TestMissingSharedPolicy(t *testing.T) {
 	p.SharedBudgets["a"] = sharedBudget{}
 	if p.prepare() == nil {
 		t.Fatal("empty budget")
+	}
+}
+
+func TestLedgerGroupIsolation(t *testing.T) {
+	now := time.Now()
+	l := testLedger(t, ":memory:", &now)
+	k := virtualKey{ID: "a", DailyTokens: 7}
+	change := func(n int64) *ledgerWrite {
+		return &ledgerWrite{run: func(tx *sql.Tx) error {
+			_, err := l.update(tx, k, "go", periodStarts(now), n, 0, false, ledgerLimits{model: "go/test"}, true)
+			return err
+		}}
+	}
+	bad := &ledgerWrite{run: func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO events VALUES(NULL,'','','','','')")
+		return err
+	}}
+	batch := []*ledgerWrite{change(4), change(5), bad, change(3)}
+	if err := l.commit(batch); err != nil {
+		t.Fatal(err)
+	}
+	if batch[0].err != nil || batch[1].err != errBudgetExceeded || batch[2].err == nil || batch[3].err != nil {
+		t.Fatal("group result mismatch")
+	}
+	usage, err := l.usage(k.ID)
+	if err != nil || usage["models"].(map[string]modelLimit)["go/test"] != (modelLimit{RPM: 2, TPM: 7, MonthlyTokens: 7}) {
+		t.Fatal("rejected charge leaked", usage, err)
+	}
+	rollback := &ledgerWrite{run: func(tx *sql.Tx) error {
+		_, err := tx.Exec("ROLLBACK")
+		return err
+	}}
+	k.DailyTokens = 0
+	if err := l.commit([]*ledgerWrite{change(4), rollback}); err == nil {
+		t.Fatal("failed transaction acknowledged")
+	}
+	usage, err = l.usage(k.ID)
+	if err != nil || usage["day"].(map[string]any)["tokens"] != int64(7) {
+		t.Fatal("transaction rollback failed", usage, err)
+	}
+}
+
+func TestLedgerConcurrentEvents(t *testing.T) {
+	s, err := openLogs(filepath.Join(t.TempDir(), "usage.sqlite"), false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	l := s.policy.ledger
+	var wg sync.WaitGroup
+	for i := range 24 {
+		wg.Go(func() {
+			k := virtualKey{ID: string(rune('a' + i)), MonthlyTokens: 5}
+			n := int64(5 + i%2)
+			settle, status := l.reserve(k, "go", n, 0, false, ledgerLimits{model: "go/one"})
+			if n == 6 {
+				if status != 429 {
+					t.Errorf("limit: %d", status)
+				}
+				return
+			}
+			if status != 200 {
+				t.Errorf("reserve: %d", status)
+				return
+			}
+			settle(2, 0)
+			if err := s.insert(event{Time: time.Now().Format(time.RFC3339Nano), RequestID: k.ID, KeyID: k.ID, Status: 200}, nil); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	usage, err := l.usage("a")
+	if err != nil || usage["pools"].(map[string]int64)["go"] != 24 {
+		t.Fatal("wrong pool total", usage, err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 12 {
+		t.Fatal(count, err)
 	}
 }

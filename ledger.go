@@ -12,7 +12,10 @@ import (
 // The empty owner is the shared monthly pool. Holds survive crashes and log expiry.
 type ledger struct {
 	db      *sql.DB
+	upsert  *sql.Stmt
 	mu      sync.Mutex
+	queueMu sync.Mutex
+	pending *writeGroup
 	purgeAt time.Time
 	notify  func(action, id string)
 	now     func() time.Time
@@ -29,7 +32,22 @@ func newLedger(db *sql.DB) (*ledger, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ledger{db: db, now: time.Now}, nil
+	upsert, err := db.Prepare(`WITH windows(owner,scope,start) AS (VALUES
+ (?1,'minute',?2), (?1,'day',?3), (?1,'week',?4), (?1,'month',?5),
+ (?1,?8,?5), ('',?8,?5),
+ (?1,?9,?2), (?1,?10,?2), (?1,?11,?5), ('',?12,?5))
+ INSERT INTO budget_usage (owner,scope,start,tokens,nanos)
+ SELECT owner,scope,start,CASE WHEN scope=?9 THEN 1 ELSE max(0,?6) END,
+ CASE WHEN scope IN (?8,?9,?10,?11) THEN 0 ELSE max(0,?7) END
+ FROM windows WHERE scope!='shared:' AND (scope!=?9 OR ?13)
+ ON CONFLICT(owner,scope,start) DO UPDATE SET
+ tokens=tokens+CASE WHEN scope=?9 THEN 1 ELSE ?6 END,
+ nanos=nanos+CASE WHEN scope IN (?8,?9,?10,?11) THEN 0 ELSE ?7 END
+ RETURNING owner,scope,tokens,nanos`)
+	if err != nil {
+		return nil, err
+	}
+	return &ledger{db: db, upsert: upsert, now: time.Now}, nil
 }
 
 type periods struct{ minute, day, week, month int64 }
@@ -116,39 +134,112 @@ func (l *ledger) reserve(k virtualKey, provider string, tokens int64, usd float6
 	}, 200
 }
 
-func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, free bool, route ledgerLimits, reserving bool) (bool, int) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+type ledgerWrite struct {
+	run func(*sql.Tx) error
+	err error
+}
+type writeGroup struct {
+	items []*ledgerWrite
+	done  chan struct{}
+	err   error
+}
+
+// The first waiter collects arrivals during the previous commit. All callers
+// wait for their own transaction before forwarding or reporting success.
+func (l *ledger) write(run func(*sql.Tx) error) error {
+	w := &ledgerWrite{run: run}
+	l.queueMu.Lock()
+	leader := l.pending == nil
+	if leader {
+		l.pending = &writeGroup{done: make(chan struct{})}
+	}
+	batch := l.pending
+	batch.items = append(batch.items, w)
+	l.queueMu.Unlock()
+	if leader {
+		l.mu.Lock()
+		l.queueMu.Lock()
+		l.pending = nil
+		l.queueMu.Unlock()
+		batch.err = l.commit(batch.items)
+		l.mu.Unlock()
+		close(batch.done)
+	} else {
+		<-batch.done
+	}
+	if batch.err != nil {
+		return batch.err
+	}
+	return w.err
+}
+
+func (l *ledger) commit(items []*ledgerWrite) error {
 	tx, err := l.db.Begin()
 	if err != nil {
-		return false, 503
+		return err
 	}
 	defer tx.Rollback()
 	now := l.now()
 	purge := !now.Before(l.purgeAt)
 	if purge {
 		if _, err = tx.Exec("DELETE FROM budget_usage WHERE start < ? OR ((scope='minute' OR scope LIKE 'tpm:%' OR scope LIKE 'rpm:%') AND start < ?)", now.AddDate(0, 0, -35).Unix(), now.Add(-24*time.Hour).Unix()); err != nil {
-			return false, 503
+			return err
 		}
 	}
+	for _, w := range items {
+		if len(items) == 1 {
+			if err = w.run(tx); err != nil {
+				return err
+			}
+			break
+		}
+		if _, err = tx.Exec("SAVEPOINT item"); err != nil {
+			return err
+		}
+		w.err = w.run(tx)
+		if w.err != nil {
+			if _, err = tx.Exec("ROLLBACK TO item"); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec("RELEASE item"); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if purge {
+		l.purgeAt = now.Add(time.Hour)
+	}
+	return nil
+}
 
-	// A settlement applies to the original windows, even if a stream crosses midnight.
-	model := k.ModelLimits[route.model]
-	rows, err := tx.Query(`WITH windows(owner,scope,start) AS (VALUES
- (?1,'minute',?2), (?1,'day',?3), (?1,'week',?4), (?1,'month',?5),
- (?1,?8,?5), ('',?8,?5),
- (?1,?9,?2), (?1,?10,?2), (?1,?11,?5), ('',?12,?5))
- INSERT INTO budget_usage (owner,scope,start,tokens,nanos)
- SELECT owner,scope,start,CASE WHEN scope=?9 THEN 1 ELSE max(0,?6) END,
- CASE WHEN scope IN (?8,?9,?10,?11) THEN 0 ELSE max(0,?7) END
- FROM windows WHERE scope!='shared:' AND (scope!=?9 OR ?13)
- ON CONFLICT(owner,scope,start) DO UPDATE SET
- tokens=tokens+CASE WHEN scope=?9 THEN 1 ELSE ?6 END,
- nanos=nanos+CASE WHEN scope IN (?8,?9,?10,?11) THEN 0 ELSE ?7 END
- RETURNING owner,scope,tokens,nanos`, k.ID, p.minute, p.day, p.week, p.month, dt, dn, "provider:"+provider,
-		"rpm:"+route.model, "tpm:"+route.model, "model:"+route.model, "shared:"+k.SharedBudget, reserving)
+var errBudgetExceeded = errors.New("budget exceeded")
+
+func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, free bool, route ledgerLimits, reserving bool) (bool, int) {
+	warn := false
+	err := l.write(func(tx *sql.Tx) error {
+		var err error
+		warn, err = l.update(tx, k, provider, p, dt, dn, free, route, reserving)
+		return err
+	})
+	if err == errBudgetExceeded {
+		return false, 429
+	}
 	if err != nil {
 		return false, 503
+	}
+	return warn, 200
+}
+
+func (l *ledger) update(tx *sql.Tx, k virtualKey, provider string, p periods, dt, dn int64, free bool, route ledgerLimits, reserving bool) (bool, error) {
+	// A settlement applies to the original windows, even if a stream crosses midnight.
+	model := k.ModelLimits[route.model]
+	rows, err := tx.Stmt(l.upsert).Query(k.ID, p.minute, p.day, p.week, p.month, dt, dn, "provider:"+provider,
+		"rpm:"+route.model, "tpm:"+route.model, "model:"+route.model, "shared:"+k.SharedBudget, reserving)
+	if err != nil {
+		return false, err
 	}
 	defer rows.Close()
 	warn := false
@@ -156,8 +247,8 @@ func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, f
 		var owner, scope string
 		var t, n, limit int64
 		var dollars float64
-		if rows.Scan(&owner, &scope, &t, &n) != nil {
-			return false, 503
+		if err := rows.Scan(&owner, &scope, &t, &n); err != nil {
+			return false, err
 		}
 		switch scope {
 		case "minute":
@@ -190,10 +281,10 @@ func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, f
 		}
 		capUSD := nanoUSD(dollars)
 		if limit < 0 || capUSD < 0 {
-			return false, 503
+			return false, errors.New("invalid budget limit")
 		}
 		if reserving && ((limit > 0 && t > limit) || (capUSD > 0 && (n > capUSD || (free && n == capUSD)))) {
-			return false, 429
+			return false, errBudgetExceeded
 		}
 		crossed := func(total, delta, cap int64) bool {
 			threshold := float64(cap) * float64(k.WarnPct) / 100
@@ -207,13 +298,7 @@ func (l *ledger) apply(k virtualKey, provider string, p periods, dt, dn int64, f
 			warn = true
 		}
 	}
-	if rows.Err() != nil || tx.Commit() != nil {
-		return false, 503
-	}
-	if purge {
-		l.purgeAt = now.Add(time.Hour)
-	}
-	return warn, 200
+	return warn, rows.Err()
 }
 
 func (l *ledger) usage(id string) (map[string]any, error) {
