@@ -97,7 +97,15 @@ func (n *network) set(mode, raw string) error {
 	if n.server != nil {
 		n.server.Close()
 	}
-	srv := &http.Server{Handler: n.remote, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
+	handler := n.remote
+	if mode == "tunnel" {
+		// The tunnel peer is the local relay, never a verified client address.
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.RemoteAddr = ""
+			n.remote.ServeHTTP(w, r)
+		})
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second}
 	n.server, n.mode, n.origin, n.publicURL = srv, mode, scheme+"://"+ln.Addr().String(), base
 	if mode == "lan" && base == "" {
 		n.publicURL = n.origin + "/v1"

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -48,7 +49,15 @@ func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		key, status := keys.authorize(apiKey(r), r.Method == "POST")
+		addr, _ := netip.ParseAddrPort(r.RemoteAddr)
+		peer := addr.Addr().Unmap()
+		for _, header := range []string{"Forwarded", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP"} {
+			if len(r.Header.Values(header)) > 0 {
+				peer = netip.Addr{}
+				break
+			}
+		}
+		key, status := keys.authorizePeer(apiKey(r), r.Method == "POST", peer)
 		if status != http.StatusOK {
 			if status == 401 {
 				w.Header().Set("WWW-Authenticate", "Bearer")
@@ -58,7 +67,7 @@ func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
 			return
 		}
 		if r.Method == "POST" {
-			defer keys.release(keyDigest(apiKey(r)))
+			defer keys.release(keyDigest(apiKey(r)), key.ID)
 		}
 		api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyScope{}, key)))
 	}))

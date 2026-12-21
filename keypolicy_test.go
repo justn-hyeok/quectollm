@@ -23,7 +23,7 @@ func TestKeyEditExpiryAndAudit(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status)
 	}
-	s.release(keyDigest(secret))
+	s.release(keyDigest(secret), k.ID)
 	url := "/" + k.ID
 	for _, field := range []string{`"id":"other"`, `"requests":0`, `"paused":false`, `"expires":"invalid"`, `"concurrent":-1`, `"tpm":-1`, `"daily_tokens":-1`, `"weekly_usd":-2`, `"warn_pct":101`, `"overflow":"no"`, `"strategy":"no"`, `"privacy":"no"`, `"attempts":9`, `"reserve_pct":{"go":-1}`, `"provider_tokens":{"bad":1}`, `"share_pct":{"go":100.1}`, `"share_pct":{"bad":50}`} {
 		keyRequest(t, mux, "PUT", url, `{"name":"dev",`+field+`}`, 400)

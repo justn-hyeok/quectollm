@@ -51,6 +51,25 @@ static int addKey(const char *provider,const char *key) {
   return status==errSecSuccess;
  }
 }
+static int saveAlert(const char *account, const char *url) {
+ @autoreleasepool {
+  NSMutableDictionary *q=queryFor(account);
+  OSStatus status;
+  if (url[0]) {
+   NSData *data=[NSData dataWithBytes:url length:strlen(url)];
+   status=SecItemUpdate((CFDictionaryRef)q,(CFDictionaryRef)@{(id)kSecValueData:data});
+   if(status==errSecItemNotFound) {
+    q[(id)kSecValueData]=data;
+    status=SecItemAdd((CFDictionaryRef)q,NULL);
+   }
+  } else {
+   status=SecItemDelete((CFDictionaryRef)q);
+   if(status==errSecItemNotFound) status=errSecSuccess;
+  }
+  [q release];
+  return status==errSecSuccess;
+ }
+}
 static char *confirmedClipboard(const char *provider, long *version) {
  __block char *key=NULL;
  dispatch_sync(dispatch_get_main_queue(), ^{
@@ -84,6 +103,18 @@ import "C"
 import "unsafe"
 
 func localSetup(c *catalogStore) *setupService {
+	if c.policy != nil {
+		hook := &c.policy.webhook
+		const id = "alert-webhook-v1"
+		hook.url, hook.locked = readProviderKey(id, false)
+		hook.save = func(url string) bool {
+			account, value := C.CString(id), C.CString(url)
+			defer C.free(unsafe.Pointer(account))
+			defer C.free(unsafe.Pointer(value))
+			return C.saveAlert(account, value) != 0
+		}
+	}
+
 	s := &setupService{current: c, reload: func() { c.refresh(c.Load().freeOnly) }, clipboard: confirmedKey, save: saveProviderKey, verify: verifyProvider, readKey: readProviderKey}
 	s.loadSaved()
 	return s
