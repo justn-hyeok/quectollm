@@ -13,6 +13,7 @@ import (
 )
 
 type event struct {
+	CacheHit  bool     `json:"cache_hit,omitempty"`
 	Tier      int      `json:"tier"`
 	RequestID string   `json:"request_id"`
 	Attempt   int      `json:"attempt"`

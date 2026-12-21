@@ -112,7 +112,7 @@ func rankTargets(out []Target, history []event, path string, now time.Time) {
 	observed := make(map[rankGroup]*samples)
 	cutoff := now.Add(-time.Hour)
 	for _, e := range history {
-		if e.Endpoint != path || e.Status < 200 || e.Status >= 300 {
+		if e.CacheHit || e.Endpoint != path || e.Status < 200 || e.Status >= 300 {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, e.Time)

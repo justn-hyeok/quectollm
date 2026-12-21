@@ -111,7 +111,8 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		if subject == "" {
 			subject = "local"
 		}
-		if cleaned, changed := policy.protect(body, key.Privacy); changed {
+		cleaned, changed := policy.protect(body, key.Privacy)
+		if changed {
 			if cleaned == nil {
 				store.audit("privacy_block", subject)
 				fail(403, "Request blocked by privacy policy")
@@ -138,6 +139,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		list := policy.candidates(all, model, path, log, key, est, trace.Session)
 		w.Header().Set("X-Quecto-Request-ID", trace.RequestID)
 		cap := log.begin(body)
+		cacheable := key.ID != "" && !changed && policy.cacheable(r, body)
 		reason := "지정 모델"
 		if adaptive || model == "free" {
 			reason = trace.Requested + " · 우선순위"
@@ -211,6 +213,31 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			}
 			trace.Attempt, trace.Tier = attempts+1, t.Tier
 			trace.Provider, trace.Model, trace.Reason = t.Provider, t.Model, reason
+			var remember func([]byte)
+			if cacheable {
+				id := cacheKey(trace, body)
+				if hit := policy.cache.lookup(id); hit != nil {
+					if settle != nil {
+						settle(0, 0)
+					}
+					trace.CacheHit = true
+					trace.Reason = "로컬 응답 캐시"
+					trace.Cost = new(float64)
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Cache-Control", "no-store")
+					w.Header().Set("X-Quecto-Model", t.Provider+"/"+t.Model)
+					w.Header().Set("X-Quecto-Cache", "HIT")
+					cap.appendResponse(hit)
+					code := 200
+					start := time.Now()
+					if _, err := w.Write(hit); err != nil {
+						code = 499
+					}
+					trace.finish(log, cap, code, start, time.Time{})
+					return
+				}
+				remember = func(data []byte) { policy.remember(id, data) }
+			}
 			data, size := parsed.withModel(t.Model)
 			req, err := http.NewRequestWithContext(r.Context(), "POST", t.endpoint(path), data)
 			if err != nil {
@@ -247,7 +274,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			if err == nil {
 				status = res.StatusCode
 				if status >= 200 && status < 300 {
-					forwardResponse(w, res, t, start, log, trace, cap, settle)
+					forwardResponse(w, res, t, start, log, trace, cap, settle, remember)
 					return
 				}
 				retry = res.Header.Get("Retry-After")
@@ -310,12 +337,15 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 var streamBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
 // Once headers go out, a retry could duplicate tool calls.
-func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log *journal, trace event, cap *capture, settle func(int64, float64)) {
+func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log *journal, trace event, cap *capture, settle func(int64, float64), remember func([]byte)) {
 	status := res.StatusCode
 	defer res.Body.Close()
 	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Quecto-Model", t.Provider+"/"+t.Model)
+	if remember != nil {
+		w.Header().Set("X-Quecto-Cache", "MISS")
+	}
 	w.WriteHeader(status)
 	reader := newUsageReader(res.Header.Get("Content-Type"))
 	var first *int64
@@ -350,6 +380,9 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 	if log != nil {
 		trace.FirstMS = first
 		trace.MS = time.Since(start).Milliseconds()
+		if remember != nil && status == 200 && !reader.stream && !reader.skip && strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") && !strings.Contains(strings.ToLower(res.Header.Get("Cache-Control")), "no-store") {
+			remember(reader.buf)
+		}
 		trace.measure(t, reader)
 		settleUsage(settle, trace)
 		trace.finish(log, cap, status, start, time.Time{})

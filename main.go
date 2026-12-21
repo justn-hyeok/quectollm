@@ -20,6 +20,7 @@ import (
 var page []byte
 
 type journal struct {
+	totals map[string]providerTotals
 	store  *logStore
 	policy *policyStore
 	sync.Mutex
@@ -39,6 +40,7 @@ func (j *journal) record(e event, body *capture) {
 	j.policy.observe(e)
 	j.Lock()
 	defer j.Unlock()
+	j.count(e)
 	j.history = append(j.history, e)
 	if len(j.history) > 100 {
 		j.history = j.history[1:]
@@ -161,6 +163,11 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		opts.logs.register(admin)
 		if j.policy != nil {
 			j.policy.register(admin)
+			mux.HandleFunc("GET /metrics", j.metrics)
+			if opts.schedule != nil {
+				admin.HandleFunc("GET /admin/backup", opts.schedule.backup)
+				admin.HandleFunc("POST /admin/backup", opts.schedule.backup)
+			}
 		}
 		admin.HandleFunc("GET /admin/ranking", func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
@@ -211,7 +218,11 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 				http.Error(w, "local dashboard required", 403)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			limit := int64(64 << 10)
+			if r.URL.Path == "/admin/backup" {
+				limit = 512 << 10
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			admin.ServeHTTP(w, r)
 		})
 	}

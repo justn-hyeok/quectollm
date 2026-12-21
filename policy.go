@@ -26,6 +26,9 @@ type priceRule struct {
 	Cached float64 `json:"cached"`
 }
 type gatewayPolicy struct {
+	CacheSeconds  int  `json:"cache_seconds"`
+	Metrics       bool `json:"metrics"`
+	cache         *responseCache
 	Groups        []modelGroup     `json:"groups"`
 	Rates         []priceRule      `json:"rates"`
 	ProviderPools map[string]int64 `json:"provider_pools"`
@@ -53,7 +56,7 @@ func modelPath(s string) bool {
 }
 
 func (p *gatewayPolicy) prepare() error {
-	if p.StatusMinutes < 1 || p.StatusMinutes > 43200 ||
+	if p.CacheSeconds < 0 || p.CacheSeconds > 86400 || p.StatusMinutes < 1 || p.StatusMinutes > 43200 ||
 		p.ErrorMinutes < 1 || p.ErrorMinutes > 1440 ||
 		p.ErrorCount < 0 || p.ErrorCount > 100 ||
 		p.SlowMS < 0 || p.SlowMS > 900000 ||
@@ -94,6 +97,10 @@ func (p *gatewayPolicy) prepare() error {
 		}
 		cache := v.Cached / 1e6
 		p.prices[v.Model] = &rates{v.Input / 1e6, v.Output / 1e6, &cache}
+	}
+	p.cache = nil
+	if p.CacheSeconds > 0 {
+		p.cache = &responseCache{entries: make(map[[32]byte]cachedResponse)}
 	}
 	p.rules = nil
 	for _, v := range p.Patterns {
@@ -165,6 +172,7 @@ func (s *policyStore) save(p *gatewayPolicy) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err = s.db.Exec("INSERT OR REPLACE INTO policy VALUES(1,?)", string(data)); err == nil {
+		s.snapshot().cache.clear()
 		s.current.Store(p)
 		clear(s.health)
 		s.audit("policy", "local")
