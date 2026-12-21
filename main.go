@@ -20,7 +20,8 @@ import (
 var page []byte
 
 type journal struct {
-	store *logStore
+	store  *logStore
+	policy *policyStore
 	sync.Mutex
 	history   []event
 	listeners map[chan event]bool
@@ -35,6 +36,7 @@ func (j *journal) record(e event, body *capture) {
 			log.Print("usage storage write failed")
 		}
 	}
+	j.policy.observe(e)
 	j.Lock()
 	defer j.Unlock()
 	j.history = append(j.history, e)
@@ -84,7 +86,10 @@ type remoteOptions struct {
 }
 
 func (current *catalogStore) routes(secret string, opts remoteOptions) http.Handler {
-	j := &journal{store: opts.logs, listeners: make(map[chan event]bool), history: []event{}}
+	j := &journal{policy: current.policy, store: opts.logs, listeners: make(map[chan event]bool), history: []event{}}
+	if opts.logs != nil {
+		j.policy = opts.logs.policy
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -114,7 +119,15 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		if c.freeOnly {
 			ids = []string{"free"}
 		}
-		for _, t := range scopedTargets(r, c.targets) {
+		permitted := scopedTargets(r, c.targets)
+		p := j.policy.snapshot()
+		for _, g := range p.Groups {
+			name := "group/" + g.Name
+			if len(p.groupTargets(permitted, name)) > 0 {
+				ids = append(ids, name)
+			}
+		}
+		for _, t := range permitted {
 			ids = append(ids, t.Provider+"/"+t.Model)
 		}
 		var data []map[string]string
@@ -146,6 +159,9 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 	admin := http.NewServeMux()
 	if opts.logs != nil {
 		opts.logs.register(admin)
+		if j.policy != nil {
+			j.policy.register(admin)
+		}
 		admin.HandleFunc("GET /admin/ranking", func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
 			mode, path := q.Get("mode"), q.Get("path")
@@ -161,7 +177,8 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 			}
 			choices := []choice{}
 			seen := map[rankGroup]bool{}
-			for _, t := range routeCandidates(current.Load().targets, mode, path, j) {
+			p := j.policy.snapshot()
+			for _, t := range p.candidates(current.Load().targets, mode, path, j, p.effective(virtualKey{}), estimate{1000, int64(p.OutputReserve)}, "") {
 				key := rankGroup{t.Provider, t.Tier}
 				if !seen[key] {
 					seen[key] = true
@@ -176,12 +193,15 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 		admin.HandleFunc("POST /admin/schedule", opts.schedule.admin)
 	}
 	if opts.keys != nil && !current.Load().demo {
+		opts.keys.audit = j.policy.audit
+		opts.keys.defaults = j.policy.snapshot
 		remote = remoteAPI(opts.keys, api)
 		n := newNetwork(remote, opts.port, opts.lanIP, opts.cert, opts.key)
 
 		if opts.setup != nil {
 			opts.setup.register(admin)
 		}
+		n.policy = j.policy
 		opts.keys.register(admin)
 		n.register(admin)
 	}
@@ -281,6 +301,9 @@ func main() {
 		}
 	}
 	var current catalogStore
+	if opts.logs != nil {
+		current.policy = opts.logs.policy
+	}
 	if loopback && *tray && !*demo {
 		opts.setup = localSetup(&current)
 	}

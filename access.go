@@ -57,6 +57,9 @@ func remoteAPI(keys *keyStore, api http.Handler) http.Handler {
 			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": http.StatusText(status)}})
 			return
 		}
+		if r.Method == "POST" {
+			defer keys.release(keyDigest(apiKey(r)))
+		}
 		api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyScope{}, key)))
 	}))
 }

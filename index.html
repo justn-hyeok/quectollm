@@ -181,9 +181,53 @@ th,td{padding:8px 12px}
 tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-space:normal;min-width:100px}
 #keyPage fieldset.row{gap:4px;justify-content:start;flex-wrap:nowrap}
 #keyPage td button{margin:0}
-#newKeyTitle{font-size:20px}
+#newKeyTitle,#policyTitle{font-size:20px}
+#newKeyDialog,#policyDialog,#auditDialog{width:min(720px,96%);max-height:92dvh;padding:20px;scroll-padding:12px 0 86px}
+#policyFields,.inputs,.policyBlock>div,#auditList{display:grid;gap:12px;min-width:0}
+.inputs{grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr))}
+.inputs>*,.pair>*,.policyBlock input,.policyBlock label,.policyBlock select,.policyBlock>div>*{min-width:0}
+.policyBlock{border-top:1px solid var(--line);padding-top:12px;min-width:0}
+.policyBlock>summary{font-weight:600;cursor:pointer;line-height:24px}
+.policyBlock>summary small{font-weight:400;margin-left:8px}
+.policyBlock>div{padding:12px 1px 0}
+.policyBlock label small{font-weight:400;display:block;margin-top:4px}
+.policyBlock button{justify-self:start}
+.policyBlock .row{flex-wrap:nowrap}
+.ruleList>div{border:1px solid var(--line);padding:12px;border-radius:10px;display:grid;gap:10px;margin-bottom:8px;min-width:0}
+.ruleList>div:last-child{margin:0}
+.groupModels{display:grid;gap:8px;min-width:0}
+.groupModels .row,.ruleList>div>.row{align-items:flex-end}
+.groupModels .row button,.ruleList>div>.row button{min-height:36px}
+.ruleList>div>.row{justify-content:space-between}
+.ruleList .row>input,.ruleList .row>label{flex:1;margin:0;min-width:0}
+#keysForm .row.dialogActions,#policyFields .dialogActions{justify-content:flex-end}
+.editorFooter{position:sticky;bottom:-20px;z-index:2;background:var(--surface);border-top:1px solid var(--line);padding:12px 0 20px;margin-bottom:-20px}
+.editorFooter p:not(:empty){margin-bottom:8px}
+.dialogActions button:first-child{margin-right:auto}
+#auditList>div{display:grid;grid-template-columns:124px 1fr;gap:8px;padding-block:10px;border-bottom:1px solid var(--line)}
+#auditList{margin-top:12px;gap:0}
+#auditList small{display:block}
+#auditList time{font:12px/1.8 var(--mono);color:var(--muted)}
+#keyProviders input{width:auto}
+#keyProviders label{line-height:28px}
+#keyProviders.row{gap:4px 14px}
+#keysForm .providerRule{grid-template-columns:minmax(118px,1.1fr) 1.1fr 1fr 1fr;align-items:center}
+#keysForm .providerRule strong{font-weight:500}
+#keysForm .providerRule strong small{display:block;font-weight:400}
+#keysForm #keyBudgets .inputs{grid-template-columns:116px 1fr 1fr;align-items:center}
+#keyBudgets,#providerRules{display:grid;gap:12px}
+#keyBudgets strong small{display:block;font-weight:400}
+@media(max-width:620px){
+#newKeyDialog,#policyDialog,#auditDialog{padding:14px}
+.editorFooter{bottom:-14px;padding-bottom:14px;margin-bottom:-14px}
+#keysForm .providerRule,#keysForm #keyBudgets .inputs{grid-template-columns:repeat(2,minmax(0,1fr))}
+#keysForm #keyBudgets .inputs strong{grid-column:1/-1}
+#keysForm #keyBudgets .inputs small{display:inline;margin-left:8px}
+#auditList>div{grid-template-columns:1fr;gap:0}
+.dialogActions button{padding-inline:8px}
+}
 #keysForm .row{flex-wrap:wrap}
-#keysForm .row:last-child{justify-content:end}
+
 #keyStatus{margin:8px 0}
 #models .panel{min-height:130px}
 #modelRows td:first-child code{font-size:13px;color:var(--ink)}
@@ -297,8 +341,9 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <div>
 <div class="toolbar">
 <input type="search" id="keySearch" aria-label="가상 키 검색" placeholder="이름, 사용자, 프로젝트, 공급자 검색">
-<select id="keyFilter" aria-label="키 상태"><option value="">모든 상태</option><option value="active">활성</option><option value="paused">일시정지</option></select>
+<select id="keyFilter" aria-label="키 상태"><option value="">모든 상태</option><option value="active">활성</option><option value="paused">일시정지</option><option value="expired">만료</option></select>
 <button id="refreshKeys">새로고침</button>
+<button data-policy>기본 정책</button><button data-audit>알림·변경 이력</button>
 <button class="primary" id="newKey" disabled>+ 새 키 만들기</button>
 </div>
 <p id="keyStatus" class="muted" role="status"></p>
@@ -318,25 +363,57 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <label>프로젝트<input id="keyProject" autocomplete="off" placeholder="선택"></label>
 </div>
 <div class="pair">
-<label>분당 요청 수<input id="rpm" type="number" min="1" required value="60"></label>
-<label>총 요청 수 · 0은 무제한<input id="limit" type="number" min="0" required value="0"></label>
+<label>만료 시각 · 기기 현지 시각<input id="expires" type="datetime-local" step="1"></label>
+<label>총 요청 수<input id="limit" type="number" min="0" required value="0"></label>
 </div>
+<div class="inputs">
+<label>분당 요청 수<input id="rpm" type="number" min="0" max="1000000" required value="60"></label>
+<label>분당 토큰<input id="tpm" type="number" min="0" required value="0"></label>
+<label>동시 요청 수<input id="concurrent" type="number" min="0" required value="0"></label>
+</div>
+<p>한도 0은 무제한입니다. 인증 후 실패한 요청도 요청 수에 포함됩니다. 만료 시각을 비우면 만료되지 않습니다.</p>
+<details class="policyBlock" id="keyScopes">
+<summary>접근 범위<small id="scopeSummary"></small></summary>
+<div>
 <div role="group" aria-label="허용할 공급자">
 공급자 · 선택하지 않으면 전체
-<div class="row">
+<div class="row" id="keyProviders">
 <label><input type="checkbox" value="command">Command Code</label>
 <label><input type="checkbox" value="go">OpenCode</label>
 <label><input type="checkbox" value="synthetic">Synthetic</label>
 <label><input type="checkbox" value="openrouter">OpenRouter</label>
-</div>
-</div>
-<label>허용 모델 · 비워 두면 전체<input id="allowedModels" placeholder="go/glm-5.4, synthetic/syn:small:text"></label>
-<p>공급자/모델 ID를 쉼표로 구분하세요. 실패한 요청도 한도에 포함됩니다. 외부 기기에는 가상 키만 전달하세요.</p>
+</div></div>
+<label>허용 모델 · 비워 두면 전체<input id="allowedModels" placeholder="go/kimi-k3, synthetic/syn:small:text"></label>
+<p>공급자/모델 ID를 쉼표로 구분하세요. 그룹에도 같은 접근 범위가 적용됩니다.</p>
+</div></details>
+<details class="policyBlock" id="budgetBlock">
+<summary>기간별 한도와 사용량<small id="budgetSummary"></small></summary>
+<div>
+<p>0은 무제한입니다. 서버 현지 시각을 기준으로 갱신합니다. 예상 비용은 실제 청구액과 다를 수 있습니다. USD 한도가 있으면 단가 미확인 유료 모델은 제외됩니다. 전송 전에 예상량을 예약하며 사용량이 오지 않으면 예약량을 유지합니다.</p>
+<p id="budgetStatus" role="status"></p>
+<div id="keyBudgets"></div>
+<div class="pair">
+<label>예산 알림 (%)<input type="number" id="keyWarn" min="0" max="100" required><small id="warnHint"></small></label>
+<label>예산 초과 시<select id="overflow"><option value="block">요청 차단</option><option value="free">무료 모델만 허용</option></select></label>
+</div></div></details>
+<details class="policyBlock" id="providerBlock">
+<summary>공급자별 배정과 잔여량 보호<small id="providerSummary"></small></summary>
+<div>
+<p>배정률은 전체 월 토큰 중 이 키의 한도입니다. 총량 없이 배정률만 설정하면 해당 공급자는 차단됩니다. 잔여량 보호는 구독 잔여율이 설정값 이하이거나 미확인일 때 유료 호출을 막습니다. 0은 적용하지 않습니다.</p>
+<div id="providerRules"></div>
+</div></details>
+<details class="policyBlock">
+<summary>라우팅과 개인정보 보호<small id="routeSummary"></small></summary>
+<div><div id="keyRouting" class="inputs"></div>
+<p>시도 횟수 0은 기본 정책을 따릅니다. 개인정보 보호는 기본 정책보다 약하게 적용되지 않습니다.</p>
+</div></details>
+<div class="editorFooter">
 <p id="createStatus" role="status" class="warn"></p>
-<div class="row">
+<div class="row dialogActions">
+<button type="button" id="keyReset">한도·정책 초기화</button>
 <button type="button" id="cancelKey">취소</button>
 <button type="button" class="primary" id="createKey">가상 키 발급</button>
-</div>
+</div></div>
 </fieldset>
 </dialog>
 </div>
@@ -349,6 +426,47 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <p id="copyResult" role="status"></p>
 </dialog>
 
+<datalist id="policyModels"></datalist>
+<dialog id="policyDialog" aria-labelledby="policyTitle">
+<fieldset id="policyFields">
+<legend id="policyTitle">기본 정책</legend>
+<p>저장하면 다음 요청부터 적용됩니다. 키마다 다른 한도와 라우팅을 설정할 수 있습니다.</p>
+<div id="policyRouting" class="inputs"></div>
+<div id="policyLimits" class="inputs"></div>
+<p>분당 요청 수는 새 키에만 적용됩니다. 예산 알림 0은 꺼짐입니다. 최대 출력이 지정되지 않은 요청에는 예약 토큰으로 예상 사용량을 계산합니다.</p>
+<details class="policyBlock">
+<summary>공급자별 월 토큰 총량</summary>
+<div><p>모든 가상 키가 함께 쓰는 월 상한입니다. 0은 무제한이지만 배정률이 있는 키는 해당 공급자를 쓸 수 없습니다.</p><div id="policyPools" class="pair"></div></div>
+</details>
+<details class="policyBlock">
+<summary>모델 그룹<small id="groupCount"></small></summary>
+<div><p>클라이언트에서 group/이름으로 호출합니다. 키에 허용된 모델만 선택됩니다.</p>
+<div id="policyGroups" class="ruleList"></div><button id="addGroup">+ 그룹 추가</button></div>
+</details>
+<details class="policyBlock">
+<summary>모델 단가<small id="rateCount"></small></summary>
+<div><p>100만 토큰당 USD로 입력하세요. 입력과 출력 중 하나는 0보다 커야 합니다. 항목을 삭제하면 공급자의 기본 단가를 따릅니다.</p>
+<div id="policyRates" class="ruleList"></div><button id="addRate">+ 모델 단가 추가</button></div>
+</details>
+<details class="policyBlock">
+<summary>상태 확인과 장애 알림</summary>
+<div><div class="pair" id="policyHealth"></div><p>지연 시간이나 오류 건수를 0으로 설정하면 해당 알림이 꺼집니다. 라우팅 현황의 알림·변경 이력에서 확인하세요.</p></div>
+</details>
+<details class="policyBlock">
+<summary>개인정보 보호 패턴<small id="patternCount"></small></summary>
+<div><p>이메일, 국내 휴대전화 번호, 일부 인증정보 외에 가리거나 차단할 정규식을 최대 16개까지 추가합니다. 각 규칙은 256바이트 이내로 입력하세요. 실제 비밀번호와 인증 키는 입력하지 마세요.</p>
+<div id="policyPatterns" class="ruleList"></div><button id="addPattern">+ 패턴 추가</button></div>
+</details>
+<div class="editorFooter"><p id="policyError" role="status" class="warn"></p>
+<div class="row dialogActions"><button id="policyReset">기본값 복원</button><button id="policyCancel">취소</button><button class="primary" id="policySave">정책 저장</button></div>
+</div>
+</fieldset></dialog>
+<dialog id="auditDialog" aria-labelledby="auditTitle">
+<div class="row"><h2 id="auditTitle">알림·변경 이력</h2><div class="bar">
+<button id="auditRefresh">새로고침</button><button id="auditClose">닫기</button></div></div>
+<p id="auditStatus" role="status"></p>
+<div id="auditList"></div>
+</dialog>
 <div id="overview" hidden>
 <div id="summary"></div>
 <div id="activity">
@@ -359,7 +477,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <section id="plans" hidden>
 <div class="row" id="scheduleBar" hidden>
 <div class="bar"><strong id="scheduleActive"></strong><small id="scheduleSummary"></small></div>
-<div class="bar"><button id="rankingOpen">자동 선택 기준</button><button id="scheduleOpen">시간대 설정</button></div>
+<div class="bar"><button data-policy data-admin hidden>기본 정책</button><button data-audit data-admin hidden>알림·변경 이력</button><button id="rankingOpen">자동 선택 기준</button><button id="scheduleOpen">시간대 설정</button></div>
 </div>
 <dialog id="rankingDialog" aria-labelledby="rankingTitle">
 <div class="row"><h2 id="rankingTitle">등급별 공급자 우선순위</h2><button id="rankingClose">닫기</button></div>
@@ -378,7 +496,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <form id="scheduleEditor">
 <fieldset id="scheduleForm">
 <small id="serverClock"></small>
-<p>매일 지정한 시간에 auto와 quality가 선택한 공급자를 먼저 시도합니다. 사용할 수 없으면 기본 순서로 돌아갑니다. free와 직접 지정한 모델은 그대로 유지됩니다.</p>
+<p>매일 지정한 시간에 auto, quality와 모델 그룹이 선택한 공급자를 먼저 시도합니다. 사용할 수 없으면 기본 순서로 돌아갑니다. free와 직접 지정한 모델은 그대로 유지됩니다.</p>
 <p class="warn">auto에서도 무료 모델보다 유료 모델을 먼저 쓸 수 있습니다.</p>
 <div id="scheduleRows"></div>
 <div class="row"><button id="addRule" type="button">시간대 추가</button><button type="submit" class="primary" id="saveSchedule">저장</button></div>
@@ -523,7 +641,8 @@ async function admin(path, method='GET', body, download=false) {
     headers:{'X-Quecto-Admin':'1','Content-Type':'application/json'},
     body:JSON.stringify(body)
   })
-  if (path==='keys' && method==='POST' && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
+  if (path==='policy' && res.status===400) throw Error((await res.text()).trim().slice(0,240)||'기본 정책 입력값을 확인하세요.')
+  if ((path==='keys' || path.startsWith('keys/')) && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
   if (!res.ok && path.startsWith('keychain/')) throw Error(res.status===409?'다른 키 연결을 먼저 마쳐주세요':'키체인 접근을 확인하세요')
   if (!res.ok && path.startsWith('setup/')) {
     if(res.status===410) return {expired:true}
@@ -534,7 +653,7 @@ async function admin(path, method='GET', body, download=false) {
   if (path==='schedule' && res.status===400) throw Error('시작과 종료 시각을 다르게 하고 시간대가 서로 겹치지 않게 설정하세요.')
   if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '요청 실패 · HTTP '+res.status)
   if (download) return res.blob()
-  if (method==='GET' || method==='POST') return res.json()
+  if (res.status!==204 && (method==='GET' || method==='POST')) return res.json()
 }
 let lockedIds=new Set(), configuredIds=new Set(), control='', pollPair
 const pairingDialog=el('pairDialog')
@@ -673,19 +792,24 @@ async function loadKeys() {
     const label=add(row,'th',k.name)
     label.scope='row'
     add(label,'small',identity(k))
-    add(row.insertCell(),'span',k.paused?'일시정지':'활성',k.paused?'tag warn':'tag ok')
+    const state=k.expires&&Date.parse(k.expires)<=Date.now()?'expired':k.paused?'paused':'active'
+    const status=row.insertCell()
+    add(status,'span',({expired:'만료',paused:'일시정지',active:'활성'})[state],state==='active'?'tag ok':'tag warn')
+    if(k.expires)add(status,'small',dateTime.format(new Date(k.expires))+' 만료')
     const scope = row.insertCell()
     const providers = (k.providers || []).map(id=>names.get(id) || id).join(', ') || '전체 공급자'
     const models = k.models?.join(', ') || '전체 모델'
     add(scope,'div',providers)
     add(scope,'small',models,'muted')
-    counters.set(k.id,{row,count:row.insertCell(),state:k.paused?'paused':'active',
+    counters.set(k.id,{row,count:row.insertCell(),state,
       search:[k.name,k.owner,k.project,providers,models,...(k.providers || [])].join(' ').toLowerCase()})
     updateCounter(k)
     add(row,'td',k.rpm || '무제한')
     const buttons = add(row.insertCell(),'fieldset','','row')
     buttons.setAttribute('aria-label',k.name+' 관리')
     const path = 'keys/'+encodeURIComponent(k.id)
+    const edit=add(buttons,'button','수정')
+    edit.onclick=()=>openKey(edit,k)
     for (const remove of [false,true]) {
       const button = add(buttons,'button',remove?'삭제':k.paused?'재개':'일시정지',remove?'warn':'')
       button.onclick = () => {
@@ -701,44 +825,336 @@ async function loadKeys() {
   el('newKey').disabled = el('keysForm').disabled = false
   return el('keyStatus').textContent
 }
-el('newKey').onclick = ()=>{
-  el('createStatus').textContent = ''
-  for (const input of el('keysForm').querySelectorAll('input')) {
-    if (input.type==='checkbox') input.checked = false
-    else input.value = input.defaultValue
-  }
-  el('newKeyDialog').showModal()
-  el('keyName').focus()
+const strategies={default:'균형',cost:'비용 우선',speed:'속도 우선',cache:'캐시 우선'}
+const protections={off:'끄기',mask:'가리기',block:'차단'}
+const providerChecks=[...el('keyProviders').querySelectorAll('input')]
+const modelPattern='(command|go|synthetic|openrouter)/[^\\s,]+'
+function numeric(parent,label,id,value,min=0,max=Number.MAX_SAFE_INTEGER,step=1){
+  const input=add(add(parent,'label',label),'input','')
+  if(id)input.id=id
+  Object.assign(input,{type:'number',min,max,step,required:true,value:value??0})
+  return input
 }
-el('cancelKey').onclick = ()=>el('newKeyDialog').close()
-el('newKeyDialog').oncancel = e=>{ if (el('keysForm').disabled) e.preventDefault() }
-el('createKey').onclick = () => {
-  const fields = el('keysForm')
-  for (const input of fields.querySelectorAll('input')) if (!input.reportValidity()) return
-  const models = el('allowedModels').value.split(',').map(m=>m.trim()).filter(Boolean)
-  if ((!models.length && el('allowedModels').value.trim()) || models.some(m=>!/^(command|go|synthetic|openrouter)\/[^\s]+$/.test(m))) {
-    el('createStatus').textContent='공급자/모델 ID를 입력하세요.'
+function routingFields(prefix,source,defaults){
+  const box=el(prefix+'Routing')
+  box.replaceChildren()
+  function choose(label,field,options,base){
+    const select=add(add(box,'label',label),'select','')
+    select.id=prefix+field
+    for(const [id,name] of Object.entries(options)){
+      const title=defaults && id===base?'기본 · '+options[defaults[field] || base]:name
+      select.add(new Option(title,id))
+    }
+    select.value=source[field] || base
+  }
+  choose('선택 기준','strategy',strategies,'default')
+  choose('개인정보 보호','privacy',protections,'off')
+  numeric(box,defaults?'총 시도 · 기본 '+defaults.attempts+'회':'총 시도 횟수',prefix+'attempts',source.attempts,defaults?0:1,8)
+}
+function checkFields(box){
+  for(const input of box.querySelectorAll('input,select')){
+    if(input.checkValidity())continue
+    const block=input.closest('details')
+    if(block)block.open=true
+    input.reportValidity()
+    return false
+  }
+  return true
+}
+const val=id=>el(id).valueAsNumber
+const periods=[['daily','day','오늘'],['weekly','week','이번 주'],['monthly','month','이번 달']]
+const perProvider=[['provider_tokens','월 토큰'],['share_pct','배정률 (%)'],['reserve_pct','잔여량 보호 (%)']]
+function providerMap(field){
+  const entries=providerChecks.map(({value:id})=>[id,val(field+'-'+id)])
+  return Object.fromEntries(entries.filter(([,n])=>n>0))
+}
+function keyLimits(k,policy,usage){
+  el('rpm').value=k.rpm??policy.rpm
+  for(const field of ['limit','tpm','concurrent'])el(field).value=k[field]??0
+  el('keyWarn').value=k.warn_pct??0
+  el('warnHint').textContent='0이면 기본 정책 적용 · '+(policy.warn_pct?policy.warn_pct+'%':'꺼짐')
+  el('overflow').value=k.overflow||'block'
+  routingFields('key',k,policy)
+  const budgets=el('keyBudgets'),providers=el('providerRules')
+  budgets.replaceChildren()
+  providers.replaceChildren()
+  for(const [prefix,period,title] of periods){
+    const row=add(budgets,'div','','inputs')
+    const label=add(row,'strong',title)
+    if(usage){
+      const window=usage[period]||{}
+      add(label,'small',number.format(window.tokens||0)+' 토큰 · $'+Number(window.usd||0).toLocaleString('ko-KR',{maximumFractionDigits:6}))
+    }
+    numeric(row,'토큰 한도',prefix+'_tokens',k[prefix+'_tokens'])
+    numeric(row,'예산 (USD)',prefix+'_usd',k[prefix+'_usd'],0,1e9,'any')
+  }
+  for(const {value:id} of providerChecks){
+    const row=add(providers,'div','','inputs providerRule')
+    const label=add(row,'strong',names.get(id)||id)
+    const pool=policy.provider_pools?.[id] || 0
+    if(usage)add(label,'small','키 사용 '+number.format(usage.providers?.[id]||0))
+    add(label,'small',pool?(usage?'전체 '+number.format(usage.pools?.[id]||0)+' / ':'월 총량 ')+number.format(pool):'총량 미설정')
+    for(const [field,title] of perProvider){
+      const percent=field.endsWith('_pct')
+      const input=numeric(row,title,field+'-'+id,k[field]?.[id],0,percent?100:Number.MAX_SAFE_INTEGER,percent?'any':1)
+      input.setAttribute('aria-label',(names.get(id)||id)+' '+title)
+      if(field==='share_pct'){
+        const hint=add(input.parentElement,'small','')
+        input.oninput=()=>{
+          const count=Math.floor(pool*input.valueAsNumber/100)
+          hint.textContent=input.valueAsNumber>0?(count?number.format(count)+' 토큰':'공급자 차단'):''
+          hint.className=count?'':'warn'
+        }
+        input.oninput()
+      }
+    }
+  }
+  keySummaries()
+}
+function keySummaries(){
+  const strategy=el('keystrategy').value
+  el('routeSummary').textContent=strategy!=='default'?strategies[strategy]:'기본 정책'
+  el('providerSummary').textContent=perProvider.some(([field])=>Object.keys(providerMap(field)).length)?'설정됨':''
+  el('budgetSummary').textContent=periods.filter(([prefix])=>val(prefix+'_tokens')||val(prefix+'_usd')).map(([, ,title])=>title).join(' · ')
+  el('scopeSummary').textContent=providerChecks.some(i=>i.checked)||el('allowedModels').value.trim()?'선택한 경로만 허용':'모두 허용'
+}
+el('keysForm').oninput=keySummaries
+let editID='',keyRequest=0
+function openKey(button,k={}){
+  const request=++keyRequest
+  runAdmin(el('keyStatus'),button,async()=>{
+    const [policy,usage]=await Promise.all([admin('policy'),k.id?admin('budgets/'+encodeURIComponent(k.id)).catch(()=>null):null])
+    if(request!==keyRequest)return ''
+    editID=k.id||''
+    el('newKeyTitle').textContent=editID?'가상 키 수정':'새 키 만들기'
+    el('createKey').textContent=editID?'변경 저장':'가상 키 발급'
+    el('createStatus').textContent=''
+    el('keyName').value=k.name||''
+    el('keyOwner').value=k.owner||''
+    el('keyProject').value=k.project||''
+    const expiry=new Date(k.expires)
+    el('expires').value=k.expires && Number.isFinite(+expiry)?new Date(+expiry-expiry.getTimezoneOffset()*60000).toISOString().slice(0,19):''
+    for(const input of providerChecks)input.checked=k.providers?.includes(input.value)||false
+    el('allowedModels').value=(k.models||[]).join(', ')
+    el('budgetStatus').textContent=usage?'현재 1분간 '+number.format(usage.minute?.tokens||0)+' 토큰 사용':editID?'사용량 조회 실패 · 설정은 수정할 수 있습니다.':''
+    keyLimits(k,policy,usage)
+    el('keyReset').onclick=()=>{
+      if(!confirm('만료 시각과 접근 범위는 유지하고 한도와 라우팅 설정을 기본값으로 되돌릴까요? 저장해야 반영됩니다.'))return
+      keyLimits({},policy,usage)
+      el('createStatus').textContent='기본값을 불러왔습니다. 저장하면 기존 한도가 해제될 수 있습니다.'
+    }
+    for(const detail of el('keysForm').querySelectorAll('details'))detail.open=false
+    el('newKeyDialog').showModal()
+    el('newKeyDialog').scrollTop=0
+    el('keyName').focus()
+    filterKeys()
+    return el('keyStatus').textContent
+  })
+}
+el('newKey').onclick=()=>openKey(el('newKey'))
+el('cancelKey').onclick=()=>el('newKeyDialog').close()
+el('newKeyDialog').oncancel=e=>{if(el('keysForm').disabled)e.preventDefault()}
+el('createKey').onclick=()=>{
+  const fields=el('keysForm')
+  if(!checkFields(fields))return
+  const models=el('allowedModels').value.split(',').map(m=>m.trim()).filter(Boolean)
+  const providers=providerChecks.filter(i=>i.checked).map(i=>i.value)
+  if((!models.length && el('allowedModels').value.trim()) || models.some(m=>!new RegExp('^'+modelPattern+'$').test(m) || providers.length&&!providers.includes(m.split('/')[0]))){
+    el('keyScopes').open=true
+    el('allowedModels').focus()
+    el('createStatus').textContent='선택한 공급자의 공급자/모델 ID를 입력하세요.'
     return
   }
-  const providers=[...fields.querySelectorAll('input:checked')].map(i=>i.value)
-  if (providers.length && models.some(m=>!providers.includes(m.split('/')[0]))) {
-    el('createStatus').textContent='선택한 공급자의 모델만 입력하세요.'
-    return
+  const body={
+    name:el('keyName').value.trim(),owner:el('keyOwner').value.trim(),project:el('keyProject').value.trim(),
+    expires:el('expires').value?new Date(el('expires').value).toISOString():'',
+    rpm:val('rpm'),limit:val('limit'),tpm:val('tpm'),concurrent:val('concurrent'),providers,models,
+    warn_pct:val('keyWarn'),overflow:el('overflow').value,
+    strategy:el('keystrategy').value,privacy:el('keyprivacy').value,attempts:val('keyattempts')
   }
-  runAdmin(el('createStatus'),fields,async ()=>{
-    const data = await admin('keys','POST',{
-      name:el('keyName').value.trim(),owner:el('keyOwner').value.trim(),project:el('keyProject').value.trim(),
-      rpm:el('rpm').valueAsNumber,limit:el('limit').valueAsNumber,
-      providers,models
-    })
+  for(const [prefix] of periods)for(const unit of ['tokens','usd'])body[prefix+'_'+unit]=val(prefix+'_'+unit)
+  for(const [field] of perProvider)body[field]=providerMap(field)
+  runAdmin(el('createStatus'),fields,async()=>{
+    const data=await admin(editID?'keys/'+encodeURIComponent(editID):'keys',editID?'PUT':'POST',body)
     el('newKeyDialog').close()
-    el('secret').textContent = data.secret
-    el('issued').showModal()
-    el('keySearch').value = el('keyFilter').value = ''
+    if(!editID){
+      el('secret').textContent=data.secret
+      el('issued').showModal()
+      el('keySearch').value=el('keyFilter').value=''
+    }
     await runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
     return ''
   })
 }
+let policyDefaults
+const policyNumbers=[
+  ['rpm','새 키 분당 요청',0,1000000],['warn_pct','예산 알림 (%)',0,100],['output_reserve','예약 출력 토큰',1,1000000],
+  ['status_minutes','상태 유효 시간 (분)',1,43200],['slow_ms','지연 경고 (ms)',0,900000],
+  ['error_count','오류 경고 (건)',0,100],['error_minutes','오류 집계 구간 (분)',1,1440]
+]
+const policyDialog=el('policyDialog')
+function policyCounts(){
+  el('addPattern').disabled=el('policyPatterns').childElementCount>=16
+  for(const section of ['Group','Rate','Pattern']){
+    const count=el('policy'+section+'s').childElementCount
+    el(section.toLowerCase()+'Count').textContent=count?count+'개':''
+  }
+}
+function textField(parent,label,value='',model=false){
+  const input=add(add(parent,'label',label),'input','')
+  Object.assign(input,{required:true,value,autocomplete:'off',spellcheck:false})
+  if(model){
+    input.setAttribute('list','policyModels')
+    input.pattern=modelPattern
+    input.placeholder='공급자/모델 ID 검색'
+  }
+  return input
+}
+function removeButton(line,item,label){
+  const remove=add(line,'button','삭제','remove')
+  remove.setAttribute('aria-label',label+' 삭제')
+  remove.onclick=()=>{
+    item.remove()
+    policyCounts()
+  }
+}
+function groupRow(group={}){
+  const item=add(el('policyGroups'),'div','')
+  const row=add(item,'div','','row')
+  const name=textField(row,'그룹 이름 · 영문 소문자, 숫자, - 또는 _',group.name)
+  name.maxLength=64
+  name.pattern='[a-z0-9_\\-]+'
+  name.placeholder='예시 · coding'
+  removeButton(row,item,'그룹')
+  const path=add(item,'small','')
+  name.oninput=()=>path.textContent='호출 ID · group/'+(name.value||'이름')
+  name.oninput()
+  const members=add(item,'div','','groupModels')
+  function member(id){
+    const line=add(members,'div','','row')
+    const input=textField(line,'모델',id,true)
+    removeButton(line,line,'모델')
+    return input
+  }
+  for(const model of group.models||[''])member(model)
+  add(item,'button','+ 모델 추가').onclick=()=>member('').focus()
+  return name
+}
+function rateRow(rate={}){
+  const item=add(el('policyRates'),'div','')
+  const line=add(item,'div','','row')
+  const input=textField(line,'모델',rate.model,true)
+  removeButton(line,item,'단가')
+  const prices=add(item,'div','','inputs')
+  for(const [label,field] of [['입력','input'],['캐시 읽기','cached'],['출력','output']]){
+    numeric(prices,label,'',rate[field],0,1000000,'any')
+  }
+  return input
+}
+function patternRow(pattern=''){
+  const item=add(el('policyPatterns'),'div','')
+  const line=add(item,'div','','row')
+  const input=textField(line,'정규식',pattern)
+  removeButton(line,item,'패턴')
+  return input
+}
+function fillPolicy(p){
+  routingFields('policy',p)
+  for(const id of ['policyPools','policyLimits','policyHealth','policyGroups','policyRates','policyPatterns'])el(id).replaceChildren()
+  for(const [i,[field,label,min,max]] of policyNumbers.entries()){
+    numeric(el(i<3?'policyLimits':'policyHealth'),label,'policy-'+field,p[field],min,max)
+  }
+  for(const {value:id} of providerChecks)numeric(el('policyPools'),names.get(id)||id,'provider_pools-'+id,p.provider_pools?.[id])
+  for(const group of p.groups||[])groupRow(group)
+  for(const rate of p.rates||[])rateRow(rate)
+  for(const pattern of p.patterns||[])patternRow(pattern)
+  policyCounts()
+}
+for(const [id,create] of [['addGroup',groupRow],['addRate',rateRow],['addPattern',patternRow]]){
+  el(id).onclick=()=>{create().focus();policyCounts()}
+}
+for(const button of document.querySelectorAll('[data-policy]')){
+  button.onclick=()=>runAdmin(el('failure'),button,async()=>{
+    const [policy,defaults]=await Promise.all([admin('policy'),admin('policy/defaults')])
+    policyDefaults=defaults
+    el('policyModels').replaceChildren(...modelList.map(m=>new Option('',m.provider+'/'+m.id)))
+    fillPolicy(policy)
+    for(const block of policyDialog.querySelectorAll('details'))block.open=false
+    el('policyError').textContent=''
+    policyDialog.showModal()
+    policyDialog.scrollTop=0
+    return ''
+  })
+}
+el('policyReset').onclick=()=>{
+  if(!confirm('모델 그룹·단가·추가 패턴·총량 설정을 지우고 기본값으로 되돌릴까요? 저장해야 반영됩니다.'))return
+  fillPolicy(policyDefaults)
+  el('policyError').textContent='기본값을 불러왔습니다. 저장하면 적용됩니다.'
+}
+el('policyCancel').onclick=()=>policyDialog.close()
+policyDialog.oncancel=e=>{if(el('policyFields').disabled)e.preventDefault()}
+el('policySave').onclick=()=>{
+  const fields=el('policyFields')
+  if(!checkFields(fields))return
+  const p={attempts:val('policyattempts'),strategy:el('policystrategy').value,privacy:el('policyprivacy').value,
+    provider_pools:providerMap('provider_pools'),groups:[],rates:[],patterns:[]}
+  for(const [field] of policyNumbers)p[field]=val('policy-'+field)
+  for(const item of el('policyGroups').children){
+    const [name,...models]=[...item.querySelectorAll('input')].map(i=>i.value.trim())
+    if(!models.length || new Set(models).size!==models.length || p.groups.some(g=>g.name===name)){
+      item.closest('details').open=true
+      item.querySelector('input').focus()
+      el('policyError').textContent='그룹 이름은 고유해야 하며 그룹마다 중복 없이 모델을 하나 이상 추가해야 합니다.'
+      return
+    }
+    p.groups.push({name,models})
+  }
+  for(const item of el('policyRates').children){
+    const [model,input,cached,output]=item.querySelectorAll('input')
+    if(p.rates.some(r=>r.model===model.value)){
+      item.closest('details').open=true
+      model.focus()
+      el('policyError').textContent='모델 단가가 중복되었습니다.'
+      return
+    }
+    p.rates.push({model:model.value,input:input.valueAsNumber,cached:cached.valueAsNumber,output:output.valueAsNumber})
+  }
+  for(const input of el('policyPatterns').querySelectorAll('input'))p.patterns.push(input.value)
+  runAdmin(el('policyError'),fields,async()=>{
+    await admin('policy','POST',p)
+    policyDialog.close()
+    return ''
+  })
+}
+const auditLabels={create:'키 발급',update:'키 수정',pause:'키 일시정지',resume:'키 재개',delete:'키 삭제',policy:'기본 정책 변경',schedule:'시간대 변경',network:'연결 설정 변경',logging:'기록 설정 변경',budget_warning:'예산 임계치 도달',budget_settlement_failed:'사용량 정산 실패',budget_blocked:'한도 초과로 차단',privacy_block:'개인정보 전송 차단',privacy_mask:'개인정보 가림'}
+let lastRead=''
+function showAlerts(records,read=false){
+  const alerts=records.filter(e=>/^(budget|privacy_block|장애|지연|공식)/.test(e.action))
+  if(read&&alerts.length)lastRead=alerts[0].time
+  const count=alerts.filter(e=>!lastRead||Date.parse(e.time)>Date.parse(lastRead)).length
+  for(const button of document.querySelectorAll('[data-audit]'))button.textContent='알림·변경 이력'+(count?' ('+count+')':'')
+}
+function loadAudit(){
+  runAdmin(el('auditStatus'),el('auditRefresh'),async()=>{
+    const [records,keys]=await Promise.all([admin('audit'),admin('keys').catch(()=>[])])
+    const labels=new Map((keys||[]).map(k=>[k.id,k.name]))
+    showAlerts(records,true)
+    const list=el('auditList')
+    list.replaceChildren()
+    for(const e of records||[]){
+      const row=add(list,'div','')
+      add(row,'time',new Date(e.time).toLocaleString('ko-KR',{hourCycle:'h23'})).dateTime=e.time
+      const entry=add(row,'div',auditLabels[e.action]||e.action,/^(budget|privacy|장애|지연|공식)/.test(e.action)?'warn':'')
+      if(e.id)add(entry,'small',[labels.get(e.id),e.id].filter(Boolean).join(' · '))
+    }
+    return list.childElementCount?'최신순 · '+list.childElementCount+'건':'아직 알림이나 변경 이력이 없습니다.'
+  })
+}
+for(const button of document.querySelectorAll('[data-audit]')){
+  button.onclick=()=>{el('auditDialog').showModal();loadAudit()}
+}
+el('auditRefresh').onclick=loadAudit
+el('auditClose').onclick=()=>el('auditDialog').close()
 function clearSecret() {
   el('secret').textContent = ''
   el('copyResult').textContent = ''
@@ -949,6 +1365,7 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured,lo
   el('pairOpen').hidden=!setup
   canManage=localAdmin && demo===false
   for(const a of document.querySelectorAll('[data-admin]')) a.hidden=!canManage
+  if(canManage&&!document.hidden)admin("audit").then(records=>showAlerts(records)).catch(()=>{})
   el('demo').hidden=!demo
   el('idle').textContent=demo?'자동 전환 시험으로 공급자별 응답을 확인하세요':'첫 요청을 기다리는 중'
   el('sign').textContent=demo?'DEMO':free_only?'FREE':'LOCAL'
@@ -974,6 +1391,7 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured,lo
     if(statusPages[p.id]){
       const label={operational:'정상',degraded:'일부 영향',outage:'장애 · 후순위',unknown:'상태 미확인'}[p.service_status] || '서비스 상태'
       const link=add(service,'a',label+' ↗')
+      if(p.service_checked)add(service,'small',(p.service_stale?'갱신 필요 · ':'확인 ')+new Date(p.service_checked).toLocaleString('ko-KR',{hourCycle:'h23'}))
       link.href=statusPages[p.id]
       link.target='_blank'
       link.rel='noopener noreferrer'

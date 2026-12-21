@@ -16,7 +16,7 @@ type source struct {
 }
 
 var sources = [...]source{
-	{id: "command", statusURL: "https://raw.githubusercontent.com/CommandCodeAI/commandcode-status/master/history/summary.json", name: "Command Code GOAT", portal: "https://commandcode.ai/docs/provider", env: "COMMAND_CODE_API_KEY", alias: "CMD_API_KEY",
+	{id: "command", statusURL: "https://raw.githubusercontent.com/CommandCodeAI/commandcode-status/master/history/command-code.yml", name: "Command Code GOAT", portal: "https://commandcode.ai/docs/provider", env: "COMMAND_CODE_API_KEY", alias: "CMD_API_KEY",
 		base: commandBase, quotaURL: "https://api.commandcode.ai/v1/billing/credits",
 		sessionHeader: "CommandCode-Session-Id", keepPaid: true},
 	{id: "go", statusURL: "https://status.opencode.ai/api/status", name: "OpenCode Go", portal: "https://opencode.ai/docs/go/", env: "OPENCODE_GO_API_KEY",

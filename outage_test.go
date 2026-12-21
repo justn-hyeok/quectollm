@@ -56,7 +56,7 @@ func TestOfficialStatus(t *testing.T) {
 	for _, tc := range []struct{ id, data, want string }{
 		{"go", `{"stale":true,"components":[{"service":"go","status":"outage"}]}`, "unknown"},
 		{"go", `{"components":[{"service":"console","status":"outage"},{"service":"go","status":"operational"}]}`, "operational"},
-		{"command", `[{"slug":"command-code","status":"down"}]`, "outage"},
+		{"command", `status: down`, "outage"},
 		{"command", `<html>down</html>`, "unknown"},
 		{"openrouter", `{"components":[{"components":[{"name":"Chat (/api/v1/chat/completions)","status":"major_outage"}]}]}`, "outage"},
 		{"openrouter", `{"maintenances":[{"status":"major_outage"}]}`, "unknown"},

@@ -19,6 +19,7 @@ import (
 )
 
 type network struct {
+	policy                   *policyStore
 	mu                       sync.Mutex
 	remote                   http.Handler
 	port                     int
@@ -151,6 +152,7 @@ func (n *network) register(mux *http.ServeMux) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		n.policy.audit("network", req.Mode)
 		status(w, r)
 	})
 }

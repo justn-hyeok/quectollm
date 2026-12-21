@@ -20,23 +20,66 @@ import (
 const virtualPrefix = "qllm_"
 
 type virtualKey struct {
-	Owner     string   `json:"owner,omitempty"`
-	Project   string   `json:"project,omitempty"`
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	RPM       int      `json:"rpm"`
-	Limit     int64    `json:"limit"`
-	Providers []string `json:"providers"`
-	Models    []string `json:"models"`
-	Paused    bool     `json:"paused"`
-	Requests  int64    `json:"requests"`
-	minute    int64
-	count     int
+	Owner          string             `json:"owner,omitempty"`
+	Project        string             `json:"project,omitempty"`
+	ID             string             `json:"id"`
+	Name           string             `json:"name"`
+	RPM            int                `json:"rpm"`
+	Limit          int64              `json:"limit"`
+	Providers      []string           `json:"providers"`
+	Models         []string           `json:"models"`
+	Paused         bool               `json:"paused"`
+	Requests       int64              `json:"requests"`
+	Expires        string             `json:"expires,omitempty"`
+	Concurrent     int                `json:"concurrent,omitempty"`
+	TPM            int64              `json:"tpm,omitempty"`
+	DailyTokens    int64              `json:"daily_tokens,omitempty"`
+	WeeklyTokens   int64              `json:"weekly_tokens,omitempty"`
+	MonthlyTokens  int64              `json:"monthly_tokens,omitempty"`
+	DailyUSD       float64            `json:"daily_usd,omitempty"`
+	WeeklyUSD      float64            `json:"weekly_usd,omitempty"`
+	MonthlyUSD     float64            `json:"monthly_usd,omitempty"`
+	WarnPct        int                `json:"warn_pct,omitempty"`
+	Overflow       string             `json:"overflow,omitempty"`
+	SharePct       map[string]float64 `json:"share_pct,omitempty"`
+	ReservePct     map[string]float64 `json:"reserve_pct,omitempty"`
+	ProviderTokens map[string]int64   `json:"provider_tokens,omitempty"`
+	Strategy       string             `json:"strategy,omitempty"`
+	Attempts       int                `json:"attempts,omitempty"`
+	Privacy        string             `json:"privacy,omitempty"`
+	active         int
+	minute         int64
+	count          int
 }
 
 func (k virtualKey) valid() bool {
 	if k.Providers == nil || k.Models == nil || k.ID == "" || k.RPM < 0 || k.Limit < 0 || k.Requests < 0 {
 		return false
+	}
+	if k.Expires != "" {
+		if _, err := time.Parse(time.RFC3339, k.Expires); err != nil {
+			return false
+		}
+	}
+	if max(k.DailyUSD, k.WeeklyUSD, k.MonthlyUSD) > 1e9 || k.Concurrent < 0 || min(k.TPM, k.DailyTokens, k.WeeklyTokens, k.MonthlyTokens) < 0 ||
+		min(k.DailyUSD, k.WeeklyUSD, k.MonthlyUSD) < 0 || k.WarnPct < 0 || k.WarnPct > 100 ||
+		k.Attempts < 0 || k.Attempts > 8 ||
+		!slices.Contains([]string{"", "block", "free"}, k.Overflow) ||
+		!slices.Contains([]string{"", "default", "cost", "speed", "cache"}, k.Strategy) ||
+		!slices.Contains([]string{"", "off", "mask", "block"}, k.Privacy) {
+		return false
+	}
+	for _, limits := range []map[string]float64{k.ReservePct, k.SharePct} {
+		for id, pct := range limits {
+			if sourceFor(id).id == "" || pct < 0 || pct > 100 {
+				return false
+			}
+		}
+	}
+	for id, tokens := range k.ProviderTokens {
+		if sourceFor(id).id == "" || tokens < 0 {
+			return false
+		}
 	}
 	for _, label := range []string{k.Owner, k.Project} {
 		if len(label) > 128 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
@@ -67,9 +110,11 @@ type keyCharge struct {
 }
 
 type keyStore struct {
-	queueMu sync.Mutex
-	pending []*keyCharge
-	done    chan struct{}
+	defaults func() *gatewayPolicy
+	audit    func(action, id string)
+	queueMu  sync.Mutex
+	pending  []*keyCharge
+	done     chan struct{}
 
 	mu   sync.Mutex
 	path string
@@ -168,7 +213,7 @@ func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
 	if !charge || s.path == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.checkKey(hash, charge, time.Now().Unix()/60)
+		return s.checkKey(hash, charge, time.Now())
 	}
 
 	// The first arrival during a write leads the next batch, with no timer or background worker.
@@ -198,11 +243,11 @@ func (s *keyStore) commitCharges() {
 	s.pending = nil
 	s.queueMu.Unlock()
 
-	minute := time.Now().Unix() / 60
+	now := time.Now()
 	before := make(map[string]virtualKey)
 	for _, q := range batch {
 		old := s.keys[q.hash]
-		q.key, q.status = s.checkKey(q.hash, true, minute)
+		q.key, q.status = s.checkKey(q.hash, true, now)
 		if _, saved := before[q.hash]; q.status == 200 && !saved {
 			before[q.hash] = old
 		}
@@ -220,18 +265,29 @@ func (s *keyStore) commitCharges() {
 }
 
 // Caller holds mu. A disk-backed charge stays private until the batch commits.
-func (s *keyStore) checkKey(hash string, charge bool, minute int64) (virtualKey, int) {
+func (s *keyStore) checkKey(hash string, charge bool, now time.Time) (virtualKey, int) {
 	k, ok := s.keys[hash]
 	if !ok || k.Paused {
 		return virtualKey{}, 401
 	}
+	if k.Expires != "" {
+		expiry, err := time.Parse(time.RFC3339, k.Expires)
+		if err != nil || !now.Before(expiry) {
+			return virtualKey{}, 401
+		}
+	}
 	if charge {
+		if k.Concurrent > 0 && k.active >= k.Concurrent {
+			return virtualKey{}, 429
+		}
+		minute := now.Unix() / 60
 		if k.minute != minute {
 			k.minute, k.count = minute, 0
 		}
 		if (k.RPM > 0 && k.count >= k.RPM) || (k.Limit > 0 && k.Requests >= k.Limit) {
 			return virtualKey{}, 429
 		}
+		k.active++
 		k.count++
 		k.Requests++
 		s.keys[hash] = k
@@ -239,10 +295,39 @@ func (s *keyStore) checkKey(hash string, charge bool, minute int64) (virtualKey,
 	return k, 200
 }
 
+func (s *keyStore) release(hash string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A key can be deleted during an open stream.
+	if k, ok := s.keys[hash]; ok && k.active > 0 {
+		k.active--
+		s.keys[hash] = k
+	}
+}
+
 func decodeKeyInput(w http.ResponseWriter, r *http.Request, dst any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF
+}
+
+func (s *keyStore) readKeySettings(w http.ResponseWriter, r *http.Request, id string) (virtualKey, bool) {
+	// Shadow server-owned fields so even zero-valued overrides are rejected.
+	in := struct {
+		virtualKey
+		ID       json.RawMessage `json:"id"`
+		Requests json.RawMessage `json:"requests"`
+		Paused   json.RawMessage `json:"paused"`
+	}{virtualKey: virtualKey{ID: id, RPM: 60, Providers: []string{}, Models: []string{}}}
+	if s.defaults != nil {
+		in.RPM = s.defaults().RPM
+	}
+	if !decodeKeyInput(w, r, &in) || in.ID != nil || in.Requests != nil || in.Paused != nil {
+		return virtualKey{}, false
+	}
+	k := in.virtualKey
+	k.Name, k.Owner, k.Project = strings.TrimSpace(k.Name), strings.TrimSpace(k.Owner), strings.TrimSpace(k.Project)
+	return k, k.valid()
 }
 
 func (s *keyStore) register(mux *http.ServeMux) {
@@ -259,14 +344,8 @@ func (s *keyStore) register(mux *http.ServeMux) {
 		json.NewEncoder(w).Encode(list)
 	})
 	mux.HandleFunc("POST /admin/keys", func(w http.ResponseWriter, r *http.Request) {
-		k := virtualKey{RPM: 60, Providers: []string{}, Models: []string{}}
-		if !decodeKeyInput(w, r, &k) || k.ID != "" || k.Requests != 0 || k.Paused {
-			w.WriteHeader(400)
-			return
-		}
-		k.Name, k.Owner, k.Project = strings.TrimSpace(k.Name), strings.TrimSpace(k.Owner), strings.TrimSpace(k.Project)
-		k.ID = rand.Text()
-		if !k.valid() {
+		k, ok := s.readKeySettings(w, r, rand.Text())
+		if !ok {
 			w.WriteHeader(400)
 			return
 		}
@@ -280,9 +359,13 @@ func (s *keyStore) register(mux *http.ServeMux) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
+		if s.audit != nil {
+			s.audit("create", k.ID)
+		}
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(map[string]string{"secret": secret})
 	})
+	mux.HandleFunc("PUT /admin/keys/{id}", s.change)
 	mux.HandleFunc("PATCH /admin/keys/{id}", s.change)
 	mux.HandleFunc("DELETE /admin/keys/{id}", s.change)
 }
@@ -295,23 +378,47 @@ func (s *keyStore) change(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	id := r.PathValue("id")
+	var next virtualKey
+	if r.Method == "PUT" {
+		var ok bool
+		next, ok = s.readKeySettings(w, r, id)
+		if !ok {
+			w.WriteHeader(400)
+			return
+		}
+	}
+	action := "delete"
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for hash, k := range s.keys {
-		if k.ID != r.PathValue("id") {
+		if k.ID != id {
 			continue
 		}
-		if patch.Paused == nil {
-			k = virtualKey{}
-		} else {
-			k.Paused = *patch.Paused
+		switch r.Method {
+		case "PUT":
+			action = "update"
+			next.Requests, next.Paused = k.Requests, k.Paused
+			next.minute, next.count, next.active = k.minute, k.count, k.active
+		case "PATCH":
+			action = "resume"
+			next = k
+			next.Paused = *patch.Paused
+			if next.Paused {
+				action = "pause"
+			}
 		}
-		if s.save(hash, k) != nil {
+		err := s.save(hash, next)
+		s.mu.Unlock()
+		if err != nil {
 			w.WriteHeader(503)
 			return
+		}
+		if s.audit != nil {
+			s.audit(action, id)
 		}
 		w.WriteHeader(204)
 		return
 	}
+	s.mu.Unlock()
 	w.WriteHeader(404)
 }

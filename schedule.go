@@ -97,6 +97,7 @@ func (s *scheduleStore) save(rules dailyRules) error {
 	s.mu.Lock()
 	s.rules = rules
 	s.mu.Unlock()
+	s.logs.policy.audit("schedule", "local")
 	return nil
 }
 

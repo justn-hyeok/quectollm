@@ -100,17 +100,47 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			fail(400, "Expected JSON object with model")
 			return
 		}
+		var store *policyStore
+		if log != nil {
+			store = log.policy
+		}
+		policy := store.snapshot()
+		key, _ := r.Context().Value(keyScope{}).(virtualKey)
+		key = policy.effective(key)
+		subject := key.ID
+		if subject == "" {
+			subject = "local"
+		}
+		if cleaned, changed := policy.protect(body, key.Privacy); changed {
+			if cleaned == nil {
+				store.audit("privacy_block", subject)
+				fail(403, "Request blocked by privacy policy")
+				return
+			}
+			body = cleaned
+			parsed, ok = parseRequest(body)
+			if !ok {
+				fail(400, "Invalid masked request")
+				return
+			}
+			store.audit("privacy_mask", subject)
+		}
 		p, model := parsed.fields, parsed.model
+		est, valid := policy.estimate(body, p)
+		if !valid {
+			fail(400, "Invalid output token count")
+			return
+		}
 		all := scopedTargets(r, targets())
-		adaptive := model == "auto" || model == "quality"
-		list := routeCandidates(all, model, path, log)
+		adaptive := model == "auto" || model == "quality" || strings.HasPrefix(model, "group/")
 		session := conversation(r, p, salt)
 		trace := newTrace(r, model, path, session, salt)
+		list := policy.candidates(all, model, path, log, key, est, trace.Session)
 		w.Header().Set("X-Quecto-Request-ID", trace.RequestID)
 		cap := log.begin(body)
 		reason := "지정 모델"
-		if model == "auto" || model == "free" || model == "quality" {
-			reason = model + " · 우선순위"
+		if adaptive || model == "free" {
+			reason = trace.Requested + " · 우선순위"
 		}
 
 		preferred, _ := r.Context().Value(scheduledProvider{}).(string)
@@ -129,6 +159,12 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		var earliest time.Time
 		matched := false
 		attempts := 0
+		type budgetScope struct {
+			provider string
+			free     bool
+		}
+		denied := map[budgetScope]float64{}
+
 		for _, t := range list {
 			if blocked[t.Provider] || !t.allowed(p) {
 				continue
@@ -142,8 +178,23 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 				}
 				continue
 			}
-			if attempts >= 8 {
+			if attempts >= key.Attempts {
 				break
+			}
+
+			scope := budgetScope{t.Provider, t.Tier == 0}
+			price := est.price(t)
+			if rejected, ok := denied[scope]; ok && price >= rejected {
+				continue
+			}
+			settle, decision := store.hold(policy, key, t, est)
+			if decision == 503 {
+				fail(503, "Budget storage unavailable")
+				return
+			}
+			if decision != 200 {
+				denied[scope] = price
+				continue
 			}
 			if adaptive || (model == "free" && t.outage) {
 				if attempts == 0 && t.Provider == preferred && !t.outage {
@@ -155,12 +206,17 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 					reason += " · " + info
 				}
 			}
-			attempts++
-			trace.Attempt, trace.Tier = attempts, t.Tier
+			if key.Strategy != "default" && adaptive {
+				reason += " · " + key.Strategy
+			}
+			trace.Attempt, trace.Tier = attempts+1, t.Tier
 			trace.Provider, trace.Model, trace.Reason = t.Provider, t.Model, reason
 			data, size := parsed.withModel(t.Model)
 			req, err := http.NewRequestWithContext(r.Context(), "POST", t.endpoint(path), data)
 			if err != nil {
+				if settle != nil {
+					settle(0, 0)
+				}
 				fail(500, "Invalid provider URL")
 				return
 			}
@@ -182,6 +238,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			if spec.userAgent != "" {
 				req.Header.Set("User-Agent", spec.userAgent)
 			}
+			attempts++
 			t.Key = ""
 			start := time.Now()
 			res, err := client.Do(req)
@@ -190,13 +247,20 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			if err == nil {
 				status = res.StatusCode
 				if status >= 200 && status < 300 {
-					forwardResponse(w, res, t, start, log, trace, cap)
+					forwardResponse(w, res, t, start, log, trace, cap, settle)
 					return
 				}
 				retry = res.Header.Get("Retry-After")
 				res.Body.Close()
 				if status >= 300 && status < 400 {
 					status = 502
+				}
+			}
+			if settle != nil {
+				if err == nil {
+					settle(0, 0)
+				} else {
+					settle(-1, -1)
 				}
 			}
 			if r.Context().Err() != nil {
@@ -227,6 +291,11 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 				break
 			}
 		}
+		if len(denied) > 0 && attempts == 0 {
+			store.audit("budget_blocked", key.ID)
+			fail(429, "No route within budget, price or provider reserve")
+			return
+		}
 		if !matched && len(all) > 0 {
 			fail(404, "No matching model for this endpoint")
 			return
@@ -241,7 +310,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 var streamBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
 // Once headers go out, a retry could duplicate tool calls.
-func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log *journal, trace event, cap *capture) {
+func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start time.Time, log *journal, trace event, cap *capture, settle func(int64, float64)) {
 	status := res.StatusCode
 	defer res.Body.Close()
 	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
@@ -282,6 +351,7 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 		trace.FirstMS = first
 		trace.MS = time.Since(start).Milliseconds()
 		trace.measure(t, reader)
+		settleUsage(settle, trace)
 		trace.finish(log, cap, status, start, time.Time{})
 	}
 	if status == 502 {

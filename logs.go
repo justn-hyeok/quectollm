@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sync"
@@ -31,6 +32,7 @@ type capture struct {
 	generation uint64
 }
 type logStore struct {
+	policy        *policyStore
 	db            *sql.DB
 	mu            sync.Mutex
 	mode          string
@@ -59,7 +61,12 @@ func openLogs(path string, demo, fullAvailable bool) (*logStore, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	dsn := path
+	if !demo {
+		u := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(5000)"}
+		dsn = u.String()
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +90,9 @@ func openLogs(path string, demo, fullAvailable bool) (*logStore, error) {
 	if err == nil {
 		err = db.QueryRow("SELECT days FROM settings WHERE id=1").Scan(&s.days)
 	}
+	if err == nil && !demo {
+		s.policy, err = openPolicy(db)
+	}
 	if err == nil {
 		err = s.purge(s.days)
 	}
@@ -104,6 +114,11 @@ func (s *logStore) purge(days int) error {
 	}
 	if _, err = tx.Exec("DELETE FROM events WHERE at < ?", time.Now().Add(-time.Duration(days)*24*time.Hour).UnixMilli()); err != nil {
 		return err
+	}
+	if s.policy != nil {
+		if _, err = tx.Exec("DELETE FROM audit WHERE at < ?", time.Now().Add(-time.Duration(days)*24*time.Hour).UnixMilli()); err != nil {
+			return err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return err
@@ -249,6 +264,7 @@ func (s *logStore) logging(w http.ResponseWriter, r *http.Request) {
 			s.recent = make(map[string]bodies)
 		}
 		s.mode, s.box = v.Mode, box
+		s.policy.audit("logging", "local")
 	} else {
 		s.mu.Lock()
 		defer s.mu.Unlock()

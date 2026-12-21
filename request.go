@@ -40,7 +40,7 @@ func parseRequest(body []byte) (parsedRequest, bool) {
 				return p, false
 			}
 			p.before, p.after = body[:start], body[end:]
-		case "messages", "input", "models", "plugins", "preset":
+		case "messages", "input", "models", "plugins", "preset", "max_tokens", "max_output_tokens", "max_completion_tokens", "n":
 			p.fields[key] = body[start:end]
 		}
 	}
