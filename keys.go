@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,9 @@ import (
 const virtualPrefix = "qllm_"
 
 type virtualKey struct {
+	AllowedIPs     []string `json:"allowed_ips,omitempty"`
+	GraceUntil     string   `json:"grace_until,omitempty"`
+	previousHash   string
 	Owner          string             `json:"owner,omitempty"`
 	Project        string             `json:"project,omitempty"`
 	ID             string             `json:"id"`
@@ -55,6 +59,14 @@ type virtualKey struct {
 func (k virtualKey) valid() bool {
 	if k.Providers == nil || k.Models == nil || k.ID == "" || k.RPM < 0 || k.Limit < 0 || k.Requests < 0 {
 		return false
+	}
+	if len(k.AllowedIPs) > 64 {
+		return false
+	}
+	for _, entry := range k.AllowedIPs {
+		if _, ok := ipRule(entry); !ok {
+			return false
+		}
 	}
 	if k.Expires != "" {
 		if _, err := time.Parse(time.RFC3339, k.Expires); err != nil {
@@ -103,7 +115,13 @@ func (k virtualKey) valid() bool {
 	return true
 }
 
+type diskKey struct {
+	virtualKey
+	PreviousHash string `json:"previous_hash,omitempty"`
+}
+
 type keyCharge struct {
+	peer   netip.Addr
 	hash   string
 	key    virtualKey
 	status int
@@ -116,13 +134,14 @@ type keyStore struct {
 	pending  []*keyCharge
 	done     chan struct{}
 
-	mu   sync.Mutex
-	path string
-	keys map[string]virtualKey // SHA-256 digest to metadata
+	mu      sync.Mutex
+	path    string
+	aliases map[string]string
+	keys    map[string]virtualKey // SHA-256 digest to metadata
 }
 
 func openKeys(path string) (*keyStore, error) {
-	s := &keyStore{path: path, keys: make(map[string]virtualKey)}
+	s := &keyStore{path: path, aliases: make(map[string]string), keys: make(map[string]virtualKey)}
 	if path == "" {
 		return s, nil
 	}
@@ -145,11 +164,28 @@ func openKeys(path string) (*keyStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if json.Unmarshal(data, &s.keys) != nil || s.keys == nil {
+	var saved map[string]diskKey
+	if json.Unmarshal(data, &saved) != nil || saved == nil {
 		return nil, errors.New("invalid key store")
 	}
 	seen := map[string]bool{}
-	for hash, k := range s.keys {
+	for hash, d := range saved {
+		k := d.virtualKey
+		if d.PreviousHash != "" || k.GraceUntil != "" {
+			_, duplicate := saved[d.PreviousHash]
+			digest, err := hex.DecodeString(d.PreviousHash)
+			until, invalid := time.Parse(time.RFC3339Nano, k.GraceUntil)
+			if err != nil || len(digest) != sha256.Size || duplicate || invalid != nil || s.aliases[d.PreviousHash] != "" {
+				return nil, errors.New("invalid key grace period")
+			}
+			if time.Now().Before(until) {
+				k.previousHash = d.PreviousHash
+				s.aliases[d.PreviousHash] = hash
+			} else {
+				k.GraceUntil = ""
+			}
+		}
+		s.keys[hash] = k
 		raw, err := hex.DecodeString(hash)
 		if err != nil || len(raw) != sha256.Size || !k.valid() || seen[k.ID] {
 			return nil, errors.New("invalid key record")
@@ -192,7 +228,11 @@ func (s *keyStore) write() error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(s.keys)
+	saved := make(map[string]diskKey, len(s.keys))
+	for hash, k := range s.keys {
+		saved[hash] = diskKey{k, k.previousHash}
+	}
+	err = json.NewEncoder(f).Encode(saved)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -206,6 +246,10 @@ func (s *keyStore) write() error {
 }
 
 func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
+	return s.authorizePeer(secret, charge, netip.Addr{})
+}
+
+func (s *keyStore) authorizePeer(secret string, charge bool, peer netip.Addr) (virtualKey, int) {
 	if !strings.HasPrefix(secret, virtualPrefix) {
 		return virtualKey{}, 401
 	}
@@ -213,11 +257,12 @@ func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
 	if !charge || s.path == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.checkKey(hash, charge, time.Now())
+		now := time.Now()
+		return s.checkKey(s.resolve(hash, now), charge, now, peer)
 	}
 
 	// The first arrival during a write leads the next batch, with no timer or background worker.
-	q := &keyCharge{hash: hash}
+	q := &keyCharge{hash: hash, peer: peer}
 	s.queueMu.Lock()
 	leader := len(s.pending) == 0
 	if leader {
@@ -246,8 +291,9 @@ func (s *keyStore) commitCharges() {
 	now := time.Now()
 	before := make(map[string]virtualKey)
 	for _, q := range batch {
+		q.hash = s.resolve(q.hash, now)
 		old := s.keys[q.hash]
-		q.key, q.status = s.checkKey(q.hash, true, now)
+		q.key, q.status = s.checkKey(q.hash, true, now, q.peer)
 		if _, saved := before[q.hash]; q.status == 200 && !saved {
 			before[q.hash] = old
 		}
@@ -265,7 +311,7 @@ func (s *keyStore) commitCharges() {
 }
 
 // Caller holds mu. A disk-backed charge stays private until the batch commits.
-func (s *keyStore) checkKey(hash string, charge bool, now time.Time) (virtualKey, int) {
+func (s *keyStore) checkKey(hash string, charge bool, now time.Time, peer netip.Addr) (virtualKey, int) {
 	k, ok := s.keys[hash]
 	if !ok || k.Paused {
 		return virtualKey{}, 401
@@ -275,6 +321,12 @@ func (s *keyStore) checkKey(hash string, charge bool, now time.Time) (virtualKey
 		if err != nil || !now.Before(expiry) {
 			return virtualKey{}, 401
 		}
+	}
+	if len(k.AllowedIPs) > 0 && !slices.ContainsFunc(k.AllowedIPs, func(rule string) bool {
+		prefix, ok := ipRule(rule)
+		return ok && prefix.Contains(peer)
+	}) {
+		return virtualKey{}, 403
 	}
 	if charge {
 		if k.Concurrent > 0 && k.active >= k.Concurrent {
@@ -295,11 +347,19 @@ func (s *keyStore) checkKey(hash string, charge bool, now time.Time) (virtualKey
 	return k, 200
 }
 
-func (s *keyStore) release(hash string) {
+func (s *keyStore) release(hash string, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A key can be deleted during an open stream.
-	if k, ok := s.keys[hash]; ok && k.active > 0 {
+	// A stream can outlive several rotations or deletion.
+	if s.keys[hash].ID != id {
+		for current, k := range s.keys {
+			if k.ID == id {
+				hash = current
+				break
+			}
+		}
+	}
+	if k, ok := s.keys[hash]; ok && k.ID == id && k.active > 0 {
 		k.active--
 		s.keys[hash] = k
 	}
@@ -315,14 +375,15 @@ func (s *keyStore) readKeySettings(w http.ResponseWriter, r *http.Request, id st
 	// Shadow server-owned fields so even zero-valued overrides are rejected.
 	in := struct {
 		virtualKey
-		ID       json.RawMessage `json:"id"`
-		Requests json.RawMessage `json:"requests"`
-		Paused   json.RawMessage `json:"paused"`
+		ID         json.RawMessage `json:"id"`
+		Requests   json.RawMessage `json:"requests"`
+		Paused     json.RawMessage `json:"paused"`
+		GraceUntil json.RawMessage `json:"grace_until"`
 	}{virtualKey: virtualKey{ID: id, RPM: 60, Providers: []string{}, Models: []string{}}}
 	if s.defaults != nil {
 		in.RPM = s.defaults().RPM
 	}
-	if !decodeKeyInput(w, r, &in) || in.ID != nil || in.Requests != nil || in.Paused != nil {
+	if !decodeKeyInput(w, r, &in) || in.ID != nil || in.Requests != nil || in.Paused != nil || in.GraceUntil != nil {
 		return virtualKey{}, false
 	}
 	k := in.virtualKey
@@ -365,6 +426,8 @@ func (s *keyStore) register(mux *http.ServeMux) {
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(map[string]string{"secret": secret})
 	})
+	mux.HandleFunc("POST /admin/keys/{id}/rotate", s.rotate)
+	mux.HandleFunc("DELETE /admin/keys/{id}/grace", s.rotate)
 	mux.HandleFunc("PUT /admin/keys/{id}", s.change)
 	mux.HandleFunc("PATCH /admin/keys/{id}", s.change)
 	mux.HandleFunc("DELETE /admin/keys/{id}", s.change)
@@ -397,6 +460,7 @@ func (s *keyStore) change(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "PUT":
 			action = "update"
+			next.previousHash, next.GraceUntil = k.previousHash, k.GraceUntil
 			next.Requests, next.Paused = k.Requests, k.Paused
 			next.minute, next.count, next.active = k.minute, k.count, k.active
 		case "PATCH":
@@ -408,6 +472,9 @@ func (s *keyStore) change(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		err := s.save(hash, next)
+		if err == nil && next.ID == "" {
+			delete(s.aliases, k.previousHash)
+		}
 		s.mu.Unlock()
 		if err != nil {
 			w.WriteHeader(503)
@@ -417,6 +484,84 @@ func (s *keyStore) change(w http.ResponseWriter, r *http.Request) {
 			s.audit(action, id)
 		}
 		w.WriteHeader(204)
+		return
+	}
+	s.mu.Unlock()
+	w.WriteHeader(404)
+}
+
+func ipRule(entry string) (netip.Prefix, bool) {
+	if ip, err := netip.ParseAddr(entry); err == nil && ip.Zone() == "" {
+		ip = ip.Unmap()
+		return netip.PrefixFrom(ip, ip.BitLen()), true
+	}
+	p, err := netip.ParsePrefix(entry)
+	return p, err == nil && !p.Addr().Is4In6() && p == p.Masked()
+}
+
+func (s *keyStore) resolve(hash string, now time.Time) string {
+	if primary, ok := s.aliases[hash]; ok {
+		k := s.keys[primary]
+		until, err := time.Parse(time.RFC3339Nano, k.GraceUntil)
+		if err == nil && now.Before(until) && k.previousHash == hash {
+			return primary
+		}
+	}
+	return hash
+}
+
+func (s *keyStore) rotate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Minutes *int `json:"grace_minutes"`
+	}
+	replacement := ""
+	action := "revoke_grace"
+	if r.Method == "POST" {
+		if !decodeKeyInput(w, r, &in) || in.Minutes == nil || *in.Minutes < 0 || *in.Minutes > 43200 {
+			w.WriteHeader(400)
+			return
+		}
+		replacement = virtualPrefix + rand.Text()
+		action = "rotate"
+	}
+	s.mu.Lock()
+	id := r.PathValue("id")
+	for hash, old := range s.keys {
+		if old.ID != id {
+			continue
+		}
+		next := old
+		next.previousHash, next.GraceUntil = "", ""
+		newHash := hash
+		if replacement != "" {
+			newHash = keyDigest(replacement)
+			if *in.Minutes > 0 {
+				next.previousHash = hash
+				next.GraceUntil = time.Now().Add(time.Duration(*in.Minutes) * time.Minute).UTC().Format(time.RFC3339Nano)
+			}
+		}
+		delete(s.keys, hash)
+		if err := s.save(newHash, next); err != nil {
+			s.keys[hash] = old
+			s.mu.Unlock()
+			w.WriteHeader(503)
+			return
+		}
+		delete(s.aliases, old.previousHash)
+		if next.previousHash != "" {
+			s.aliases[hash] = newHash
+		}
+		s.mu.Unlock()
+		if s.audit != nil {
+			s.audit(action, id)
+		}
+		if replacement == "" {
+			w.WriteHeader(204)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"secret": replacement})
 		return
 	}
 	s.mu.Unlock()

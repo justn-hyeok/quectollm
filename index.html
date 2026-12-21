@@ -179,7 +179,7 @@ nav svg{display:none}
 th,td{padding:8px 12px}
 }
 tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-space:normal;min-width:100px}
-#keyPage fieldset.row{gap:4px;justify-content:start;flex-wrap:nowrap}
+#keyPage fieldset.row{gap:4px;justify-content:start;flex-wrap:wrap}
 #keyPage td button{margin:0}
 #newKeyTitle,#policyTitle{font-size:20px}
 #newKeyDialog,#policyDialog,#auditDialog{width:min(720px,96%);max-height:92dvh;padding:20px;scroll-padding:12px 0 86px}
@@ -383,6 +383,8 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <label><input type="checkbox" value="synthetic">Synthetic</label>
 <label><input type="checkbox" value="openrouter">OpenRouter</label>
 </div></div>
+<label>허용 IP · 비워 두면 전체<input id="allowedIPs" placeholder="192.168.1.10, 10.1.0.0/16" autocomplete="off"></label>
+<p>직접 연결의 IPv4·IPv6 주소나 CIDR을 쉼표로 구분해 최대 64개까지 입력하세요. 지정하면 터널과 프록시 전달 헤더가 있는 요청은 거절됩니다.</p>
 <label>허용 모델 · 비워 두면 전체<input id="allowedModels" placeholder="go/kimi-k3, synthetic/syn:small:text"></label>
 <p>공급자/모델 ID를 쉼표로 구분하세요. 그룹에도 같은 접근 범위가 적용됩니다.</p>
 </div></details>
@@ -418,6 +420,15 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </dialog>
 </div>
 </section>
+<dialog id="rotateDialog" aria-labelledby="rotateTitle">
+<fieldset id="rotateForm">
+<legend id="rotateTitle">가상 키 교체</legend>
+<p>권한과 사용량은 유지됩니다. 이전 키가 이미 유예 중이라면 교체 즉시 폐기됩니다.</p>
+<label>현재 키의 교체 후 유예 시간 (분)<input id="graceMinutes" type="number" required min="0" max="43200" value="60"></label>
+<p>0분은 즉시 폐기, 최대 30일입니다. 키 만료 시각이 더 빠르면 그때까지 사용할 수 있습니다.</p>
+<p role="status" id="rotateStatus"></p>
+<div class="row dialogActions"><button id="rotateCancel">취소</button><button id="rotateSave" class="primary">새 키 발급</button></div>
+</fieldset></dialog>
 <dialog id="issued" aria-labelledby="issuedTitle">
 <h2 id="issuedTitle">가상 키를 저장하세요</h2>
 <p>닫으면 다시 볼 수 없습니다. 안전한 곳에 복사하세요.</p>
@@ -464,6 +475,16 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <dialog id="auditDialog" aria-labelledby="auditTitle">
 <div class="row"><h2 id="auditTitle">알림·변경 이력</h2><div class="bar">
 <button id="auditRefresh">새로고침</button><button id="auditClose">닫기</button></div></div>
+<details class="policyBlock" id="webhook">
+<summary>외부 장애 알림<small id="hookState"></small></summary>
+<div>
+<p>공개 HTTPS 주소(443)로 공급자, 장애·복구·지연 등 이벤트, UTC 시각만 전송합니다. 같은 공급자의 같은 알림은 분당 한 번까지 보냅니다.</p>
+<fieldset id="hookForm">
+<label>웹훅 주소<input type="password" id="hookURL" placeholder="https://…" maxlength="4096" autocomplete="off"></label>
+<p role="status" id="hookStatus"></p>
+<div class="row"><button class="primary" id="hookSave">저장 및 켜기</button><button id="hookRemove">끄고 주소 삭제</button></div>
+</fieldset>
+</div></details>
 <p id="auditStatus" role="status"></p>
 <div id="auditList"></div>
 </dialog>
@@ -642,7 +663,8 @@ async function admin(path, method='GET', body, download=false) {
     body:JSON.stringify(body)
   })
   if (path==='policy' && res.status===400) throw Error((await res.text()).trim().slice(0,240)||'기본 정책 입력값을 확인하세요.')
-  if ((path==='keys' || path.startsWith('keys/')) && res.status===400) throw Error('이름, 요청 한도, 허용 공급자와 모델 조합을 확인하세요.')
+  if(path==='webhook'&&!res.ok)throw Error(res.status===400?'공개 HTTPS 주소를 확인하세요.':'웹훅 설정을 확인할 수 없습니다. macOS에서는 키체인 접근도 확인하세요.')
+  if ((path==='keys' || path.startsWith('keys/')) && res.status===400) throw Error('이름, 한도, IP·CIDR, 허용 공급자와 모델 조합을 확인하세요.')
   if (!res.ok && path.startsWith('keychain/')) throw Error(res.status===409?'다른 키 연결을 먼저 마쳐주세요':'키체인 접근을 확인하세요')
   if (!res.ok && path.startsWith('setup/')) {
     if(res.status===410) return {expired:true}
@@ -810,6 +832,16 @@ async function loadKeys() {
     const path = 'keys/'+encodeURIComponent(k.id)
     const edit=add(buttons,'button','수정')
     edit.onclick=()=>openKey(edit,k)
+    add(buttons,'button','교체').onclick=()=>openRotation(k)
+    if(Date.parse(k.grace_until)>Date.now()){
+      add(status,'small','이전 키 유예 · '+dateTime.format(new Date(k.grace_until)))
+      add(buttons,'button','유예 종료','warn').onclick=()=>{
+        if(confirm('이전 키를 즉시 폐기할까요? 현재 키는 유지됩니다.'))runAdmin(el('keyStatus'),buttons,async()=>{
+          await admin(path+'/grace','DELETE')
+          return loadKeys()
+        })
+      }
+    }
     for (const remove of [false,true]) {
       const button = add(buttons,'button',remove?'삭제':k.paused?'재개':'일시정지',remove?'warn':'')
       button.onclick = () => {
@@ -824,6 +856,27 @@ async function loadKeys() {
   filterKeys()
   el('newKey').disabled = el('keysForm').disabled = false
   return el('keyStatus').textContent
+}
+const rotateDialog=el('rotateDialog')
+el('rotateCancel').onclick=()=>rotateDialog.close()
+rotateDialog.oncancel=e=>{if(el('rotateForm').disabled)e.preventDefault()}
+function openRotation(k){
+  el('rotateTitle').textContent=k.name+' · 가상 키 교체'
+  el('rotateStatus').textContent=''
+  el('graceMinutes').value=60
+  el('rotateSave').onclick=()=>{
+    if(!el('graceMinutes').reportValidity())return
+    if(!val('graceMinutes')&&!confirm('현재 키를 즉시 폐기하고 새 키를 발급할까요?'))return
+    runAdmin(el('rotateStatus'),el('rotateForm'),async()=>{
+      const data=await admin('keys/'+encodeURIComponent(k.id)+'/rotate','POST',{grace_minutes:val('graceMinutes')})
+      rotateDialog.close()
+      el('secret').textContent=data.secret
+      el('issued').showModal()
+      await runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
+      return ''
+    })
+  }
+  rotateDialog.showModal()
 }
 const strategies={default:'균형',cost:'비용 우선',speed:'속도 우선',cache:'캐시 우선'}
 const protections={off:'끄기',mask:'가리기',block:'차단'}
@@ -916,7 +969,7 @@ function keySummaries(){
   el('routeSummary').textContent=strategy!=='default'?strategies[strategy]:'기본 정책'
   el('providerSummary').textContent=perProvider.some(([field])=>Object.keys(providerMap(field)).length)?'설정됨':''
   el('budgetSummary').textContent=periods.filter(([prefix])=>val(prefix+'_tokens')||val(prefix+'_usd')).map(([, ,title])=>title).join(' · ')
-  el('scopeSummary').textContent=providerChecks.some(i=>i.checked)||el('allowedModels').value.trim()?'선택한 경로만 허용':'모두 허용'
+  el('scopeSummary').textContent=providerChecks.some(i=>i.checked)||el('allowedModels').value.trim()||el('allowedIPs').value.trim()?'선택한 경로만 허용':'모두 허용'
 }
 el('keysForm').oninput=keySummaries
 let editID='',keyRequest=0
@@ -935,6 +988,7 @@ function openKey(button,k={}){
     const expiry=new Date(k.expires)
     el('expires').value=k.expires && Number.isFinite(+expiry)?new Date(+expiry-expiry.getTimezoneOffset()*60000).toISOString().slice(0,19):''
     for(const input of providerChecks)input.checked=k.providers?.includes(input.value)||false
+    el('allowedIPs').value=(k.allowed_ips||[]).join(', ')
     el('allowedModels').value=(k.models||[]).join(', ')
     el('budgetStatus').textContent=usage?'현재 1분간 '+number.format(usage.minute?.tokens||0)+' 토큰 사용':editID?'사용량 조회 실패 · 설정은 수정할 수 있습니다.':''
     keyLimits(k,policy,usage)
@@ -957,6 +1011,14 @@ el('newKeyDialog').oncancel=e=>{if(el('keysForm').disabled)e.preventDefault()}
 el('createKey').onclick=()=>{
   const fields=el('keysForm')
   if(!checkFields(fields))return
+  const rawIPs=el('allowedIPs').value.trim()
+  const allowed_ips=rawIPs?rawIPs.split(',').map(ip=>ip.trim()):[]
+  if(allowed_ips.some(ip=>!ip)||allowed_ips.length>64){
+    el('keyScopes').open=true
+    el('allowedIPs').focus()
+    el('createStatus').textContent='빈 항목 없이 IP·CIDR을 최대 64개까지 입력하세요.'
+    return
+  }
   const models=el('allowedModels').value.split(',').map(m=>m.trim()).filter(Boolean)
   const providers=providerChecks.filter(i=>i.checked).map(i=>i.value)
   if((!models.length && el('allowedModels').value.trim()) || models.some(m=>!new RegExp('^'+modelPattern+'$').test(m) || providers.length&&!providers.includes(m.split('/')[0]))){
@@ -966,7 +1028,7 @@ el('createKey').onclick=()=>{
     return
   }
   const body={
-    name:el('keyName').value.trim(),owner:el('keyOwner').value.trim(),project:el('keyProject').value.trim(),
+    allowed_ips,name:el('keyName').value.trim(),owner:el('keyOwner').value.trim(),project:el('keyProject').value.trim(),
     expires:el('expires').value?new Date(el('expires').value).toISOString():'',
     rpm:val('rpm'),limit:val('limit'),tpm:val('tpm'),concurrent:val('concurrent'),providers,models,
     warn_pct:val('keyWarn'),overflow:el('overflow').value,
@@ -1126,10 +1188,27 @@ el('policySave').onclick=()=>{
     return ''
   })
 }
-const auditLabels={create:'키 발급',update:'키 수정',pause:'키 일시정지',resume:'키 재개',delete:'키 삭제',policy:'기본 정책 변경',schedule:'시간대 변경',network:'연결 설정 변경',logging:'기록 설정 변경',budget_warning:'예산 임계치 도달',budget_settlement_failed:'사용량 정산 실패',budget_blocked:'한도 초과로 차단',privacy_block:'개인정보 전송 차단',privacy_mask:'개인정보 가림'}
+function configureHook(url){
+  runAdmin(el('hookStatus'),el('hookForm'),async()=>{
+    const state=await (url===undefined?admin('webhook'):admin('webhook','POST',{url}))
+    el('hookState').textContent=state.locked?'키체인 확인 필요':state.enabled?'켜짐':'꺼짐'
+    el('hookRemove').disabled=!state.enabled&&!state.locked
+    if(url!==undefined)loadAudit()
+    return state.persistent?'주소는 이 Mac의 키체인에 저장합니다.':'현재 실행 중에만 사용합니다. 재시작하면 꺼집니다.'
+  })
+}
+el('hookSave').onclick=()=>{
+  const url=el('hookURL').value.trim()
+  if(!url){el('hookStatus').textContent='HTTPS 주소를 입력하세요.';return}
+  el('hookURL').value=''
+  configureHook(url)
+}
+el('hookRemove').onclick=()=>{if(confirm('외부 알림을 끄고 웹훅 주소를 삭제할까요?'))configureHook('')}
+el('auditDialog').onclose=()=>{el('hookURL').value='';el('webhook').open=false}
+const auditLabels={rotate:'키 교체',revoke_grace:'이전 키 폐기',webhook:'웹훅 설정 변경',webhook_failed:'웹훅 전송 실패',create:'키 발급',update:'키 수정',pause:'키 일시정지',resume:'키 재개',delete:'키 삭제',policy:'기본 정책 변경',schedule:'시간대 변경',network:'연결 설정 변경',logging:'기록 설정 변경',budget_warning:'예산 임계치 도달',budget_settlement_failed:'사용량 정산 실패',budget_blocked:'한도 초과로 차단',privacy_block:'개인정보 전송 차단',privacy_mask:'개인정보 가림'}
 let lastRead=''
 function showAlerts(records,read=false){
-  const alerts=records.filter(e=>/^(budget|privacy_block|장애|지연|공식)/.test(e.action))
+  const alerts=records.filter(e=>/^(webhook_failed|budget|privacy_block|장애|지연|공식)/.test(e.action))
   if(read&&alerts.length)lastRead=alerts[0].time
   const count=alerts.filter(e=>!lastRead||Date.parse(e.time)>Date.parse(lastRead)).length
   for(const button of document.querySelectorAll('[data-audit]'))button.textContent='알림·변경 이력'+(count?' ('+count+')':'')
@@ -1144,14 +1223,14 @@ function loadAudit(){
     for(const e of records||[]){
       const row=add(list,'div','')
       add(row,'time',new Date(e.time).toLocaleString('ko-KR',{hourCycle:'h23'})).dateTime=e.time
-      const entry=add(row,'div',auditLabels[e.action]||e.action,/^(budget|privacy|장애|지연|공식)/.test(e.action)?'warn':'')
+      const entry=add(row,'div',auditLabels[e.action]||e.action,/^(webhook_failed|budget|privacy|장애|지연|공식)/.test(e.action)?'warn':'')
       if(e.id)add(entry,'small',[labels.get(e.id),e.id].filter(Boolean).join(' · '))
     }
     return list.childElementCount?'최신순 · '+list.childElementCount+'건':'아직 알림이나 변경 이력이 없습니다.'
   })
 }
 for(const button of document.querySelectorAll('[data-audit]')){
-  button.onclick=()=>{el('auditDialog').showModal();loadAudit()}
+  button.onclick=()=>{el('auditDialog').showModal();loadAudit();configureHook()}
 }
 el('auditRefresh').onclick=loadAudit
 el('auditClose').onclick=()=>el('auditDialog').close()

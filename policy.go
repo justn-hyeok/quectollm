@@ -107,6 +107,7 @@ func (p *gatewayPolicy) prepare() error {
 }
 
 type policyStore struct {
+	webhook alertHook
 	db      *sql.DB
 	ledger  *ledger
 	current atomic.Pointer[gatewayPolicy]
@@ -152,6 +153,7 @@ func (s *policyStore) audit(action, id string) {
 	if s == nil {
 		return
 	}
+	s.webhook.notify(action, id, s.audit, hookClient)
 	if _, err := s.db.Exec("INSERT INTO audit VALUES(?,?,?)", time.Now().UnixMilli(), action, id); err != nil {
 		log.Print("audit storage write failed")
 	}
@@ -173,6 +175,8 @@ func (s *policyStore) save(p *gatewayPolicy) error {
 }
 
 func (s *policyStore) register(m *http.ServeMux) {
+	m.HandleFunc("GET /admin/webhook", s.manageHook)
+	m.HandleFunc("POST /admin/webhook", s.manageHook)
 	m.HandleFunc("GET /admin/policy/defaults", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(baseline) })
 	m.HandleFunc("GET /admin/policy", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(s.snapshot()) })
 	m.HandleFunc("POST /admin/policy", func(w http.ResponseWriter, r *http.Request) {
