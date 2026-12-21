@@ -450,7 +450,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </details>
 <details class="policyBlock">
 <summary>상태 확인과 장애 알림</summary>
-<div><div class="pair" id="policyHealth"></div><p>지연 시간이나 오류 건수를 0으로 설정하면 해당 알림이 꺼집니다. 라우팅 현황의 알림·변경 이력에서 확인하세요.</p></div>
+<div><div class="pair" id="policyHealth"></div><p>모델 실측 우선은 최소 시도 수를 채운 모델의 성공률, P95 응답 시간, 초당 토큰 순으로 비교합니다. 지연 시간이나 오류 건수를 0으로 설정하면 해당 알림이 꺼집니다. 라우팅 현황의 알림·변경 이력에서 확인하세요.</p></div>
 </details>
 <details class="policyBlock">
 <summary>응답 캐시와 Prometheus</summary>
@@ -496,7 +496,8 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <p>각 등급에서 공급자별 첫 후보를 표시합니다. 시간대 설정, 키 권한, 오류 후 대기 상태에 따라 실제 순서가 달라질 수 있습니다.</p>
 <small id="rankingStatus" role="status"></small>
 <ol id="rankingList"></ol>
-<p>같은 등급에서 잔여량이 많고 한도 갱신이 가까우면 우선합니다. 최근 100회 중 지난 1시간 동안 같은 공급자·등급·API에서 성공한 기록을 사용합니다. 첫 응답 중앙값과 입력 토큰 기준 캐시 적중률은 각각 3건부터 반영합니다.</p>
+<p>균형 모드에서는 같은 등급에서 잔여량이 많고 한도 갱신이 가까우면 우선합니다. 최근 100회 중 지난 1시간 동안 같은 공급자·등급·API에서 성공한 기록을 사용합니다. 첫 응답 중앙값과 입력 토큰 기준 캐시 적중률은 각각 3건부터 반영합니다.</p>
+<p>모델 실측 우선은 최근 100건 중 1시간 이내 같은 API·공급자·모델의 성공률이 높은 순서로 정렬합니다. 동률이면 P95 응답 시간이 짧고 초당 토큰이 많은 후보를 우선합니다. 로컬 캐시와 사용자 취소는 제외합니다. 최소 시도 수에 못 미친 모델은 성공 기록이 있는 실측 모델 다음에 둡니다.</p>
 </dialog>
 <dialog id="scheduleDialog" aria-labelledby="scheduleTitle">
 <div class="row"><h2 id="scheduleTitle">시간대별 우선 공급자</h2><button id="scheduleClose">닫기</button></div>
@@ -515,6 +516,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <div>
 <div class="row"><h2>공급자별 잔여량<span id="count" role="status"></span></h2><a href="#models" id="signModels">전체 모델 →</a></div>
 <div id="providers"></div>
+<p>차감·회복은 조회 사이 잔여율의 변동폭을 합산한 값입니다. 계정 전체의 변화로, 외부 사용과 반올림이 포함될 수 있습니다. 서버 재시작이나 조회 누락 후에는 새로 집계합니다. 회복 예상 시각은 직전 두 회복 사이의 간격을 사용합니다.</p>
 <p id="setup" hidden>공급자 키를 설정한 뒤 서버를 다시 시작하세요. 키 없이 시험하려면 <code>./quectollm -demo</code>로 실행하세요.</p>
 </div>
 <div>
@@ -585,7 +587,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <table><thead><tr id="statFields"></tr></thead><tbody id="stats"></tbody></table>
 <p id="statsEmpty">조회 기간에 기록이 없습니다.</p>
 </div>
-<p>주 사용 모델은 성공 횟수 기준입니다. 캐시 적중률은 입력 토큰 기준이며, 응답 시간은 성공한 호출 기준입니다. 첫 응답은 첫 바이트까지, 초당 토큰은 전체 응답 시간 기준입니다. ≈는 기본 단가 추정치, —는 알 수 없는 값입니다.</p>
+<p>성공률은 전체 시도에서 성공한 비율입니다. P50과 P95는 성공한 응답 시간의 50·95백분위입니다. 비용이 확인되지 않은 성공 건이 있으면 합계 대신 누락 건수를 표시합니다. 주 사용 모델은 성공 횟수 기준입니다. 캐시 적중률은 입력 토큰 기준이며, 응답 시간은 성공한 호출 기준입니다. 첫 응답은 첫 바이트까지, 초당 토큰은 전체 응답 시간 기준입니다. ≈는 기본 단가 추정치, —는 알 수 없는 값입니다.</p>
 </section>
 <section id="logsPage" hidden>
 <div class="row"><h2>호출 기록</h2><div class="bar"><button id="loggingOpen" data-admin hidden>저장 설정</button><button data-export="csv">CSV</button><button data-export="jsonl">JSONL</button></div></div>
@@ -837,7 +839,7 @@ async function loadKeys() {
   el('newKey').disabled = el('keysForm').disabled = false
   return el('keyStatus').textContent
 }
-const strategies={default:'균형',cost:'비용 우선',speed:'속도 우선',cache:'캐시 우선'}
+const strategies={default:'균형',cost:'비용 우선',speed:'속도 우선',cache:'캐시 우선',measured:'모델 실측 우선'}
 const protections={off:'끄기',mask:'가리기',block:'차단'}
 const providerChecks=[...el('keyProviders').querySelectorAll('input')]
 const modelPattern='(command|go|synthetic|openrouter)/[^\\s,]+'
@@ -1002,7 +1004,7 @@ let policyDefaults
 const policyNumbers=[
   ['rpm','새 키 분당 요청',0,1000000],['warn_pct','예산 알림 (%)',0,100],['output_reserve','예약 출력 토큰',1,1000000],
   ['status_minutes','상태 유효 시간 (분)',1,43200],['slow_ms','지연 경고 (ms)',0,900000],
-  ['error_count','오류 경고 (건)',0,100],['error_minutes','오류 집계 구간 (분)',1,1440]
+  ['min_samples','모델 실측 최소 시도 (건)',1,100],['error_count','오류 경고 (건)',0,100],['error_minutes','오류 집계 구간 (분)',1,1440]
 ]
 const policyDialog=el('policyDialog')
 function policyCounts(){
@@ -1425,6 +1427,7 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured,lo
       })
     } else add(card,'p',p.note || '연결 설정을 확인하세요.')
     const limits = (quotas?.[p.id] || []).filter(q=>Number.isFinite(q.remaining) && q.remaining>=0 && q.remaining<=100)
+    if(p.quota_checked)add(card,'small','계정 잔여량 확인 '+dateTime.format(new Date(p.quota_checked)))
     if (!limits.length) add(card,'small','잔여량 정보 없음','quota')
     for (const q of limits) {
       const box = add(card,'div','','quota')
@@ -1438,7 +1441,13 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured,lo
       bar.max = 100
       bar.value = q.remaining
       bar.setAttribute('aria-label',p.name+' '+q.name+' 잔여량')
-      if (Number.isFinite(Date.parse(q.reset))) add(box,'small',dateTime.format(new Date(q.reset))+' 갱신')
+      const change=p.quota_changes?.[q.name]
+      if(change){
+        const movement=n=>n>0&&n<0.01?'<0.01':fmt(n)
+        add(box,'small',dateTime.format(new Date(change.since))+'부터 · 차감 '+movement(change.spent_pct_points)+'%p · 회복 '+movement(change.recovered_pct_points)+'%p')
+      }
+      if (Number.isFinite(Date.parse(q.reset))) add(box,'small','공급자 갱신 '+dateTime.format(new Date(q.reset)))
+      else if(Date.parse(change?.next)>Date.now()) add(box,'small','다음 회복 예상 '+dateTime.format(new Date(change.next)))
     }
     const view=add(card,'a','모델 '+models.length+'개 보기 →')
     view.href='#models'
@@ -1597,13 +1606,13 @@ function renderAnalytics(){
     add(item,'small',label)
     add(item,'strong',n)
   }
-  el('attemptInfo').textContent='시도 '+fmt(t.attempts)+' · 성공 '+fmt(t.success)+' · 자동 전환 성공 '+fmt(t.recovered)
-  el('speedInfo').textContent='첫 응답 '+fmt(t.first_ms,' ms')+' · P95 '+fmt(t.p95_ms,' ms')+' · '+fmt(t.tps,' tok/s')
+  el('attemptInfo').textContent='시도 '+fmt(t.attempts)+' · 성공 '+fmt(t.success)+' · 자동 전환 성공 '+fmt(t.recovered)+' · 비용 미확인 '+fmt(t.missing_cost,'건')
+  el('speedInfo').textContent='첫 응답 '+fmt(t.first_ms,' ms')+' · P50 '+fmt(t.p50_ms,' ms')+' · P95 '+fmt(t.p95_ms,' ms')+' · '+fmt(t.tps,' tok/s')
   const fields=el('statFields')
   fields.replaceChildren()
   add(fields,'th',({keys:'키 · 사용자 · 프로젝트',providers:'공급자',models:'모델 · 공급자',hours:'시각'})[group])
   if(group==='keys') add(fields,'th','주 사용 모델')
-  for(const title of ['요청','시도','성공','전환 성공','입력','출력','캐시 적중률','캐시 토큰','캐시 쓰기','추론','첫 응답','평균','P95','토큰/초','비용 (USD)']) add(fields,'th',title)
+  for(const title of ['요청','시도','성공','성공률','P50','P95','토큰/초','전환 성공','입력','출력','캐시 적중률','캐시 토큰','캐시 쓰기','추론','첫 응답','평균','비용 (USD)']) add(fields,'th',title)
   el('stats').replaceChildren()
   el('statsEmpty').hidden=rows.length>0
   const peak=rows.reduce((max,k)=>Math.max(max,k.requests || 0),1)
@@ -1619,12 +1628,15 @@ function renderAnalytics(){
     bar.max=peak
     bar.value=k.requests || 0
     bar.setAttribute('aria-label','요청 수')
-    for(const value of [k.requests,k.attempts,k.success,k.recovered,k.input,k.output]) add(row,'td',fmt(value),'number')
+    for(const value of [k.requests,k.attempts,k.success]) add(row,'td',fmt(value),'number')
+    add(row,'td',fmt(k.success_pct,'%'),'number')
+    for(const value of [k.p50_ms,k.p95_ms]) add(row,'td',fmt(value,' ms'),'number')
+    add(row,'td',fmt(k.tps),'number')
+    for(const value of [k.recovered,k.input,k.output]) add(row,'td',fmt(value),'number')
     add(row,'td',fmt(k.cache_pct,'%'),'number ok')
     for(const value of [k.cached,k.cache_write,k.reasoning]) add(row,'td',fmt(value),'number')
-    for(const value of [k.first_ms,k.avg_ms,k.p95_ms]) add(row,'td',fmt(value,' ms'),'number')
-    add(row,'td',fmt(k.tps),'number')
-    add(row,'td',k.cost_usd==null?'—':(k.estimated?'≈ ':'')+k.cost_usd.toFixed(6),'number')
+    for(const value of [k.first_ms,k.avg_ms]) add(row,'td',fmt(value,' ms'),'number')
+    add(row,'td',k.missing_cost?'미확인 '+fmt(k.missing_cost,'건'):k.cost_usd==null?'—':(k.estimated?'≈ ':'')+k.cost_usd.toFixed(6),k.missing_cost?'number warn':'number')
   }
 }
 function appendEvent(e){

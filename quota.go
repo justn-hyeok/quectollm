@@ -127,3 +127,43 @@ func parseQuota(id string, data []byte) []quota {
 	}
 	return out
 }
+
+// Account-level observations include usage outside this gateway. A missed
+// reading starts a new series so gaps aren't charged to the next request.
+type quotaChange struct {
+	Since     time.Time `json:"since"`
+	Spent     float64   `json:"spent_pct_points"`
+	Recovered float64   `json:"recovered_pct_points"`
+	Next      time.Time `json:"next,omitzero"`
+	lastGain  time.Time
+}
+
+func quotaChanges(old provider, previous, current []quota, now time.Time) map[string]quotaChange {
+	out := map[string]quotaChange{}
+	for _, q := range current {
+		for _, prev := range previous {
+			if q.Name != prev.Name {
+				continue
+			}
+			c, ok := old.QuotaChanges[q.Name]
+			if !ok {
+				c.Since = old.QuotaChecked
+			}
+			delta := prev.Remaining - q.Remaining
+			c.Spent += max(delta, 0)
+			if delta < 0 {
+				c.Recovered -= delta
+				if !c.lastGain.IsZero() && q.Reset == "" {
+					c.Next = now.Add(now.Sub(c.lastGain))
+				}
+				c.lastGain = now
+			}
+			if q.Reset != "" || q.Remaining >= 100 || !c.Next.After(now) {
+				c.Next = time.Time{}
+			}
+			out[q.Name] = c
+			break
+		}
+	}
+	return out
+}

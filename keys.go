@@ -65,7 +65,7 @@ func (k virtualKey) valid() bool {
 		min(k.DailyUSD, k.WeeklyUSD, k.MonthlyUSD) < 0 || k.WarnPct < 0 || k.WarnPct > 100 ||
 		k.Attempts < 0 || k.Attempts > 8 ||
 		!slices.Contains([]string{"", "block", "free"}, k.Overflow) ||
-		!slices.Contains([]string{"", "default", "cost", "speed", "cache"}, k.Strategy) ||
+		!slices.Contains([]string{"", "default", "cost", "speed", "cache", "measured"}, k.Strategy) ||
 		!slices.Contains([]string{"", "off", "mask", "block"}, k.Privacy) {
 		return false
 	}

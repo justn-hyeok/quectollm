@@ -25,14 +25,16 @@ type Target struct {
 }
 
 type provider struct {
-	ServiceChecked time.Time `json:"service_checked,omitzero"`
-	ServiceStale   bool      `json:"service_stale,omitempty"`
-	ServiceStatus  string    `json:"service_status,omitempty"`
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Enabled        bool      `json:"enabled"`
-	Note           string    `json:"note"`
-	Models         []Target  `json:"models"`
+	QuotaChecked   time.Time              `json:"quota_checked,omitzero"`
+	QuotaChanges   map[string]quotaChange `json:"quota_changes,omitempty"`
+	ServiceChecked time.Time              `json:"service_checked,omitzero"`
+	ServiceStale   bool                   `json:"service_stale,omitempty"`
+	ServiceStatus  string                 `json:"service_status,omitempty"`
+	ID             string                 `json:"id"`
+	Name           string                 `json:"name"`
+	Enabled        bool                   `json:"enabled"`
+	Note           string                 `json:"note"`
+	Models         []Target               `json:"models"`
 }
 type catalog struct {
 	quotas         map[string][]quota
@@ -137,6 +139,7 @@ func (current *catalogStore) refresh(freeOnly bool) {
 		p := &c.providers[i]
 		if len(q) > 0 {
 			c.quotas[p.ID] = q
+			p.QuotaChecked = checked[i]
 		}
 		for j := range p.Models {
 			p.Models[j].quotaAt = checked[i]
@@ -147,6 +150,9 @@ func (current *catalogStore) refresh(freeOnly bool) {
 		var old provider
 		if prev != nil && !prev.demo && i < len(prev.providers) && prev.providers[i].ID == p.ID {
 			old = prev.providers[i]
+			if len(q) > 0 && !old.QuotaChecked.IsZero() {
+				p.QuotaChanges = quotaChanges(old, prev.quotas[p.ID], q, checked[i])
+			}
 		}
 		if action := serviceTransition(old, *p); action != "" {
 			current.policy.audit(action, p.ID)

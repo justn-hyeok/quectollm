@@ -42,12 +42,13 @@ type gatewayPolicy struct {
 	StatusMinutes int              `json:"status_minutes"`
 	ErrorMinutes  int              `json:"error_minutes"`
 	ErrorCount    int              `json:"error_count"`
+	MinSamples    int              `json:"min_samples"`
 	SlowMS        int              `json:"slow_ms"`
 	rules         []*regexp.Regexp
 	prices        map[string]*rates
 }
 
-var baseline = &gatewayPolicy{Groups: []modelGroup{}, Rates: []priceRule{}, ProviderPools: map[string]int64{}, Patterns: []string{}, Privacy: "off", Strategy: "default", Attempts: 8, RPM: 60, OutputReserve: 4096, WarnPct: 80, StatusMinutes: 5, ErrorMinutes: 5, ErrorCount: 3, SlowMS: 5000}
+var baseline = &gatewayPolicy{Groups: []modelGroup{}, Rates: []priceRule{}, ProviderPools: map[string]int64{}, Patterns: []string{}, Privacy: "off", Strategy: "default", Attempts: 8, RPM: 60, OutputReserve: 4096, WarnPct: 80, StatusMinutes: 5, ErrorMinutes: 5, ErrorCount: 3, MinSamples: 3, SlowMS: 5000}
 var groupName = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 func modelPath(s string) bool {
@@ -56,7 +57,10 @@ func modelPath(s string) bool {
 }
 
 func (p *gatewayPolicy) prepare() error {
-	if p.CacheSeconds < 0 || p.CacheSeconds > 86400 || p.StatusMinutes < 1 || p.StatusMinutes > 43200 ||
+	if p.MinSamples == 0 { // Existing settings predate measured routing.
+		p.MinSamples = baseline.MinSamples
+	}
+	if p.CacheSeconds < 0 || p.CacheSeconds > 86400 || p.MinSamples < 1 || p.MinSamples > 100 || p.StatusMinutes < 1 || p.StatusMinutes > 43200 ||
 		p.ErrorMinutes < 1 || p.ErrorMinutes > 1440 ||
 		p.ErrorCount < 0 || p.ErrorCount > 100 ||
 		p.SlowMS < 0 || p.SlowMS > 900000 ||
@@ -64,7 +68,7 @@ func (p *gatewayPolicy) prepare() error {
 		p.OutputReserve < 1 || p.OutputReserve > 1000000 ||
 		p.RPM < 0 || p.RPM > 1000000 ||
 		p.Attempts < 1 || p.Attempts > 8 ||
-		!slices.Contains([]string{"default", "speed", "cache", "cost"}, p.Strategy) ||
+		!slices.Contains([]string{"default", "speed", "cache", "cost", "measured"}, p.Strategy) ||
 		!slices.Contains([]string{"off", "mask", "block"}, p.Privacy) {
 		return errors.New("정책 값의 범위를 확인하세요.")
 	}
