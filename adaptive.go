@@ -68,6 +68,9 @@ func (r routeRank) score() float64 {
 
 func (t Target) rankReason() string {
 	info := t.rank.summary()
+	if t.available > 0 {
+		info += fmt.Sprintf(" · 가용 추정 %.2fM 토큰", t.available)
+	}
 	if t.outage {
 		if info == "" {
 			return "공식 장애 · 후순위"

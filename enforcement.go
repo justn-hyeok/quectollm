@@ -142,15 +142,28 @@ func (p *gatewayPolicy) effective(k virtualKey) virtualKey {
 	return k
 }
 
+func (c planCapacity) at(now time.Time) float64 {
+	utc := now.UTC()
+	h := utc.Hour()
+	if c.Peak > 0 && utc.Weekday() != time.Saturday && utc.Weekday() != time.Sunday && (h >= 1 && h < 4 || h >= 6 && h < 10) {
+		return c.Peak
+	}
+	return c.Monthly
+}
+
 func (p *gatewayPolicy) groupTargets(all []Target, name string) []Target {
 	for _, g := range p.Groups {
 		if "group/"+g.Name != name {
 			continue
 		}
 		members := make([]Target, 0, len(g.Models))
+		now := time.Now().UTC()
 		for _, id := range g.Models {
 			for _, t := range all {
 				if t.Provider+"/"+t.Model == id {
+					if c, ok := g.Capacity[id]; ok && t.Tier > 0 && now.Sub(t.quotaAt) <= time.Duration(p.StatusMinutes)*time.Minute {
+						t.available = c.at(now) * t.planShare
+					}
 					members = append(members, t)
 					break
 				}
@@ -179,6 +192,20 @@ func (p *gatewayPolicy) candidates(all []Target, model, path string, j *journal,
 		return list
 	}
 	if k.Strategy == "default" || k.Strategy == "" {
+		if group && slices.ContainsFunc(list, func(t Target) bool { return t.available > 0 }) {
+			slices.SortStableFunc(list, func(a, b Target) int {
+				if a.Tier == 0 || b.Tier == 0 {
+					return cmp.Compare(a.Tier, b.Tier)
+				}
+				if a.outage != b.outage {
+					if a.outage {
+						return 1
+					}
+					return -1
+				}
+				return cmp.Compare(b.available, a.available)
+			})
+		}
 		return list
 	}
 	if model == "free" {

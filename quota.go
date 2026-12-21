@@ -167,3 +167,31 @@ func quotaChanges(old provider, previous, current []quota, now time.Time) map[st
 	}
 	return out
 }
+
+// Fraction of a model's monthly estimate usable before the first window binds.
+func remainingShare(provider string, windows []quota) float64 {
+	share := 1.0
+	var rolling, weekly, monthly bool
+	for _, w := range windows {
+		left := w.Remaining / 100
+		switch w.Name {
+		case "5시간":
+			rolling = true
+			share = min(share, left*.2)
+		case "주간":
+			weekly = true
+			share = min(share, left*.5)
+		case "월간":
+			monthly = true
+			share = min(share, left)
+		case "구독":
+			if provider == "synthetic" {
+				return left * 7 / 30
+			}
+		}
+	}
+	if rolling && weekly && (provider == "command" || provider == "go" && monthly) {
+		return share
+	}
+	return 0
+}

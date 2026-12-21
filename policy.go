@@ -15,9 +15,15 @@ import (
 	"time"
 )
 
+type planCapacity struct {
+	Monthly float64 `json:"monthly"`
+	Peak    float64 `json:"peak,omitempty"`
+}
+
 type modelGroup struct {
-	Name   string   `json:"name"`
-	Models []string `json:"models"`
+	Capacity map[string]planCapacity `json:"capacity,omitempty"`
+	Name     string                  `json:"name"`
+	Models   []string                `json:"models"`
 }
 type priceRule struct {
 	Model  string  `json:"model"`
@@ -94,6 +100,11 @@ func (p *gatewayPolicy) prepare() error {
 				return errors.New("그룹에 잘못되거나 중복된 모델이 있습니다.")
 			}
 			seen[s] = true
+		}
+		for id, c := range g.Capacity {
+			if !seen[id] || !(c.Monthly > 0 && c.Monthly <= 1e9 && c.Peak >= 0 && c.Peak <= c.Monthly) {
+				return errors.New("모델별 월 지원량과 피크 시간 지원량을 확인하세요.")
+			}
 		}
 	}
 	for id, n := range p.ProviderPools {

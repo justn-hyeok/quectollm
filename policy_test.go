@@ -62,7 +62,7 @@ func TestGatewayPolicyEndToEnd(t *testing.T) {
 		t.Fatal("defaults")
 	}
 	save := func(want int) { b, _ := json.Marshal(p); call("admin/policy", string(b), want) }
-	p.Groups = []modelGroup{{"work", []string{"command/hidden", "go/unknown", "go/capped", "go/small"}}}
+	p.Groups = []modelGroup{{Name: "work", Models: []string{"command/hidden", "go/unknown", "go/capped", "go/small"}}}
 	p.Rates = []priceRule{{"go/capped", 1, 2, 0}, {"go/small", 1, 2, 0}}
 	p.SharedBudgets = map[string]sharedBudget{"dev": {Tokens: 1000}}
 	p.Privacy = "block"
@@ -149,5 +149,70 @@ func TestStrategyAndReserve(t *testing.T) {
 		if list[0].Model != "b" {
 			t.Error(strategy)
 		}
+	}
+}
+
+func TestPlanCapacityWindows(t *testing.T) {
+	w := []quota{{Name: "5시간", Remaining: 90}, {Name: "주간", Remaining: 20}, {Name: "월간", Remaining: 2}}
+	if remainingShare("go", w) != .02 || remainingShare("command", w[:2]) != .1 || remainingShare("go", w[:2]) != 0 || remainingShare("synthetic", []quota{{Name: "구독", Remaining: 60}}) != .14 {
+		t.Fatal("incorrect or incomplete quota windows")
+	}
+	c := planCapacity{Monthly: 100, Peak: 50}
+	for _, tc := range []struct {
+		date string
+		want float64
+	}{
+		{"2026-12-21T10:00:00+09:00", 50}, {"2026-12-21T04:00:00Z", 100}, {"2026-12-21T06:00:00Z", 50}, {"2026-12-21T10:00:00Z", 100}, {"2026-12-20T02:00:00Z", 100},
+	} {
+		at, err := time.Parse(time.RFC3339, tc.date)
+		if err != nil || c.at(at) != tc.want {
+			t.Fatal(tc.date)
+		}
+	}
+}
+
+func TestGroupPlanCapacity(t *testing.T) {
+	p := *baseline
+	caps := map[string]planCapacity{"go/m": {Monthly: 100}, "synthetic/hf:m": {Monthly: 500}}
+	p.Groups = []modelGroup{{Name: "m", Models: []string{"go/m", "synthetic/hf:m"}, Capacity: caps}}
+	if err := p.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	all := []Target{
+		{Provider: "go", Model: "m", Tier: 1, planShare: .2, quotaAt: now, rank: routeRank{limit: &quota{Remaining: 100}}},
+		{Provider: "synthetic", Model: "hf:m", Tier: 2, planShare: .1, quotaAt: now, rank: routeRank{limit: &quota{Remaining: 43}}},
+	}
+	check := func(model, want string) {
+		t.Helper()
+		list := p.candidates(all, model, chat, nil, virtualKey{}, estimate{}, "")
+		if len(list) == 0 || list[0].Provider != want {
+			t.Fatal(model, want)
+		}
+		if want == "synthetic" && !strings.Contains(list[0].rankReason(), "50.00M") {
+			t.Fatal(list[0].rankReason())
+		}
+	}
+	check("group/m", "synthetic")
+	check("auto", "go")
+	check("go/m", "go")
+	all[1].outage = true
+	check("group/m", "go")
+	all[1].outage = false
+	all[1].quotaAt = now.Add(-time.Hour)
+	check("group/m", "go")
+	if all[1].available != 0 {
+		t.Fatal("modified catalog")
+	}
+	for _, bad := range []planCapacity{{Monthly: -1}, {Monthly: 1, Peak: 2}, {Monthly: 0}, {Monthly: 1, Peak: -1}} {
+		caps["go/m"] = bad
+		if p.prepare() == nil {
+			t.Fatal("accepted invalid capacity")
+		}
+	}
+	delete(caps, "go/m")
+	caps["go/other"] = planCapacity{Monthly: 10}
+	if p.prepare() == nil {
+		t.Fatal("accepted non-member capacity")
 	}
 }

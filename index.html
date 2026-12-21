@@ -468,7 +468,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </details>
 <details class="policyBlock">
 <summary>모델 그룹<small id="groupCount"></small></summary>
-<div><p>클라이언트에서 group/이름으로 호출합니다. 키에 허용된 모델만 선택됩니다.</p>
+<div><p>클라이언트에서 group/이름으로 호출합니다. 키에 허용된 모델만 선택됩니다.</p><p>기본 라우팅은 월 예상 토큰에 현재 한도별 잔여율을 반영합니다. 단위는 백만 토큰(M)입니다. 월 0은 추정 제외, 피크 0은 평시와 동일합니다. 피크는 평일 한국 시각 10~13시, 15~19시입니다.</p>
 <div id="policyGroups" class="ruleList"></div><button id="addGroup">+ 그룹 추가</button></div>
 </details>
 <details class="policyBlock">
@@ -1191,9 +1191,21 @@ function groupRow(group={}){
   name.oninput()
   const members=add(item,'div','','groupModels')
   function member(id){
-    const line=add(members,'div','','row')
+    const entry=add(members,'div','')
+    const line=add(entry,'div','','row')
     const input=textField(line,'모델',id,true)
-    removeButton(line,line,'모델')
+    removeButton(line,entry,'모델')
+    const fields=add(entry,'div','','pair')
+    const values=group.capacity?.[id]
+    const monthly=numeric(fields,'평시 월 예상 (M)','',values?.monthly,0,1e9,'any')
+    const peak=numeric(fields,'피크 월 환산 (M)','',values?.peak,0,monthly.valueAsNumber,'any')
+    monthly.oninput=()=>peak.max=monthly.value||0
+    input.onchange=()=>{
+      const saved=group.capacity?.[input.value.trim()]
+      monthly.value=saved?.monthly??0
+      monthly.oninput()
+      peak.value=saved?.peak??0
+    }
     return input
   }
   for(const model of group.models||[''])member(model)
@@ -1287,14 +1299,21 @@ el('policySave').onclick=()=>{
     p.shared_budgets[name.value]={tokens:tokens.valueAsNumber,usd:usd.valueAsNumber}
   }
   for(const item of el('policyGroups').children){
-    const [name,...models]=[...item.querySelectorAll('input')].map(i=>i.value.trim())
+    const name=item.querySelector('input').value.trim()
+    const models=[],capacity={}
+    for(const entry of item.querySelector('.groupModels').children){
+      const [input,monthly,peak]=entry.querySelectorAll('input')
+      const id=input.value.trim()
+      models.push(id)
+      if(monthly.valueAsNumber>0)capacity[id]={monthly:monthly.valueAsNumber,peak:peak.valueAsNumber}
+    }
     if(!models.length || new Set(models).size!==models.length || p.groups.some(g=>g.name===name)){
       item.closest('details').open=true
       item.querySelector('input').focus()
       el('policyError').textContent='그룹 이름은 고유해야 하며 그룹마다 중복 없이 모델을 하나 이상 추가해야 합니다.'
       return
     }
-    p.groups.push({name,models})
+    p.groups.push({name,models,capacity})
   }
   for(const item of el('policyRates').children){
     const [model,input,cached,output]=item.querySelectorAll('input')

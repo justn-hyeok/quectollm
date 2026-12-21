@@ -14,6 +14,8 @@ import (
 type Target struct {
 	outage    bool
 	quotaAt   time.Time
+	planShare float64
+	available float64
 	rank      routeRank
 	rates     *rates
 	Provider  string   `json:"-"`

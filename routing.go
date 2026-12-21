@@ -132,6 +132,7 @@ func (c *catalog) prepare() {
 	for i := range c.providers {
 		p := &c.providers[i]
 		limit := tightestQuota(c.quotas[p.ID])
+		share := remainingShare(p.ID, c.quotas[p.ID])
 		exhausted := limit != nil && limit.Remaining == 0
 		if exhausted {
 			p.Note += " · 한도 소진으로 유료 모델 일시 중지"
@@ -143,6 +144,7 @@ func (c *catalog) prepare() {
 			p.Models[i].outage = p.ServiceStatus == "outage"
 			if p.Models[i].Tier > 0 {
 				p.Models[i].rank = routeRank{limit: limit}
+				p.Models[i].planShare = share
 			}
 		}
 		p.Enabled = len(p.Models) > 0
