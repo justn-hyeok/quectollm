@@ -97,6 +97,10 @@ func TestOperations(t *testing.T) {
 	if !strings.Contains(metrics, `quecto_response_cache_hits_total{provider="go"} 1`) || !strings.Contains(metrics, `quecto_input_tokens_total{provider="go"} 30`) || strings.Contains(metrics, "isolated-key") {
 		t.Fatal("counter mismatch")
 	}
+	var result struct{ Total stats }
+	if err := json.Unmarshal(call("admin/analytics", "", "", "", 200).Body.Bytes(), &result); err != nil || result.Total.LocalHits != 1 || result.Total.Input == nil || *result.Total.Input != 30 {
+		t.Fatalf("unexpected cache usage: %+v", result.Total)
+	}
 	call("metrics", "", a, "", 404)
 	call("admin/backup", backup, "", "", 204)
 	call("metrics", "", "", "", 404)

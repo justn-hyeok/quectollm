@@ -34,6 +34,7 @@ type stats struct {
 	AvgMS       *float64 `json:"avg_ms"`
 	P50         *int64   `json:"p50_ms"`
 	SuccessPct  *float64 `json:"success_pct"`
+	LocalHits   int      `json:"local_hits"`
 	MissingCost int      `json:"missing_cost"`
 	P95         *int64   `json:"p95_ms"`
 	First       *float64 `json:"first_ms"`
@@ -67,6 +68,9 @@ func (s *stats) add(e event) {
 	}
 	s.seen[e.RequestID] = true
 	s.Attempts++
+	if e.CacheHit {
+		s.LocalHits++
+	}
 	if e.Status >= 200 && e.Status < 300 {
 		s.latency = append(s.latency, e.MS)
 		s.ms += e.MS
