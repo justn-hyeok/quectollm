@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -66,9 +67,20 @@ func (current *catalogStore) credential(spec source) string {
 	return value
 }
 
-func fetch(url string) ([]model, error) {
-	client := http.Client{Timeout: 6 * time.Second}
-	r, err := client.Get(url + "/models")
+func fetch(spec source, key string) ([]model, error) {
+	if spec.id == "workbuddy" && key == "" {
+		return nil, fmt.Errorf("missing gateway token")
+	}
+	url := strings.TrimSuffix(spec.catalogBase(), "/") + "/models"
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if spec.id == "workbuddy" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	client := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +127,7 @@ func (current *catalogStore) refresh(freeOnly bool) {
 			})
 		}
 		wg.Go(func() {
-			rows, err := fetch(spec.catalogBase())
+			rows, err := fetch(spec, key)
 			note := "공식 모델 목록 · 1분 캐시"
 			if err != nil {
 				note = "목록 조회 실패 · 1분 뒤 재시도"

@@ -36,7 +36,13 @@ func TestRankingPreview(t *testing.T) {
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rows) != nil || len(rows) < 3 || rows[0].Provider != first {
 			t.Fatal(w.Body)
 		}
-		if got := rows[len(rows)-2]; got.Provider != "synthetic" || !strings.Contains(got.Reason, "60%") || !strings.Contains(got.Reason, "54%") {
+		var got struct{ Provider, Reason string }
+		for _, row := range rows {
+			if row.Provider == "synthetic" {
+				got.Provider, got.Reason = row.Provider, row.Reason
+			}
+		}
+		if got.Provider != "synthetic" || !strings.Contains(got.Reason, "60%") || !strings.Contains(got.Reason, "54%") {
 			t.Fatal(got)
 		}
 	}

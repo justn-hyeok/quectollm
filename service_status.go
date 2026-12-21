@@ -10,6 +10,9 @@ import (
 )
 
 func readServiceStatus(s source, maxAge time.Duration) (string, time.Time, bool) {
+	if s.statusURL == "" {
+		return "unknown", time.Time{}, false
+	}
 	client := http.Client{Timeout: 4 * time.Second}
 	res, err := client.Get(s.statusURL)
 	if err != nil {
