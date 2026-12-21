@@ -100,7 +100,7 @@ Command Code는 CLI의 `/usage`와 같은 결제 API에서 `windowLimits.fiveHou
 | [OpenCode Go](https://opencode.ai/docs/go/) | OPENCODE_GO_API_KEY | 공개 목록의 모델별 api에 등록된 chat/completions, messages, responses만 사용한다. 지원 경로가 없는 모델은 제외한다. Console의 Use balance가 켜져 있으면 초과 과금 가능 |
 | [OpenRouter](https://openrouter.ai/models) | OPENROUTER_API_KEY | Chat Completions와 스트리밍. 기본값은 무료 모델만 사용 |
 | [Synthetic Go](https://synthetic.new/pricing) | SYNTHETIC_API_KEY | Chat Completions, Anthropic Messages. 추가 사용량 과금 설정 확인 |
-| [WorkBuddy CLI](https://github.com/yazzang-homelab/workbuddy-cli-gateway) | CODEBUDDY_API_KEY 또는 WORKBUDDY_API_KEY | 로컬 게이트웨이를 통한 Chat Completions와 스트리밍. Node.js 22 이상 필요 |
+| [WorkBuddy CLI](https://github.com/yazzang-homelab/workbuddy-cli-gateway) | CODEBUDDY_API_KEY 또는 WORKBUDDY_API_KEY | 로컬 게이트웨이를 통한 Chat Completions와 스트리밍. macOS arm64 빌드에 Node.js 내장 |
 
 ### Synthetic Go
 
@@ -110,7 +110,9 @@ Command Code는 CLI의 `/usage`와 같은 결제 API에서 `windowLimits.fiveHou
 
 [workbuddy-cli-gateway](https://github.com/yazzang-homelab/workbuddy-cli-gateway)는 공식 `@tencent-ai/codebuddy-code` CLI 커널을 감싸 로컬에서 OpenAI 호환 `/v1/chat/completions`를 제공한다. QuectoLLM은 이 게이트웨이를 Go로 다시 구현하지 않고 그대로 호출한다. 기본 주소는 `http://127.0.0.1:18796/v1`이며 `WORKBUDDY_GATEWAY_URL`로 바꿀 수 있다.
 
-`CODEBUDDY_API_KEY` 또는 `WORKBUDDY_API_KEY`를 환경 변수나 `~/.workbuddy-cli-gateway/upstream.env`에 넣고 시작하면, 로컬 게이트웨이가 실행 중이지 않을 때 QuectoLLM이 내장한 게이트웨이와 공식 CLI 패키지로 사이드카를 자동 시작한다. 첫 실행에는 `npm install --omit=optional --no-audit --no-fund`가 한 번 실행되며 Node.js 22 이상과 npm, 네트워크가 필요하다. 게이트웨이 파일은 OS 설정 폴더의 `QuectoLLM/workbuddy-gateway`에 풀리고, `WORKBUDDY_GATEWAY_DIR`로 기존 게이트웨이 폴더를 지정할 수 있다. `WORKBUDDY_GATEWAY_AUTO_INSTALL=0`이면 자동 설치를 하지 않는다.
+`CODEBUDDY_API_KEY` 또는 `WORKBUDDY_API_KEY`를 환경 변수나 `~/.workbuddy-cli-gateway/upstream.env`에 넣고 시작하면, 로컬 게이트웨이가 실행 중이지 않을 때 QuectoLLM이 내장한 게이트웨이와 공식 CLI 패키지로 사이드카를 자동 시작한다. macOS arm64 빌드에는 공식 Node.js v26.13.1 배포본에서 `node`, `npm`, 라이선스만 줄인 런타임(압축 약 33MB)이 들어 있다. 첫 실행에는 이 런타임을 OS 설정 폴더의 `QuectoLLM/workbuddy-node/v26.13.1-darwin-arm64`에 한 번 풀고(약 155MB), 내장 Node.js와 npm으로 `npm install --omit=optional --no-audit --no-fund`를 한 번 실행한다. Node.js와 npm을 시스템에 설치할 필요는 없고 첫 실행에만 네트워크가 필요하다. 다른 플랫폼 빌드에는 내장 런타임이 없으므로 시스템 `node`(22 이상)와 `npm`을 사용한다.
+
+게이트웨이 파일은 OS 설정 폴더의 `QuectoLLM/workbuddy-gateway`에 풀리고, `WORKBUDDY_GATEWAY_DIR`로 기존 게이트웨이 폴더를 지정할 수 있다. `WORKBUDDY_GATEWAY_AUTO_INSTALL=0`이면 자동 설치를 하지 않는다. 내장 런타임의 출처와 재생성 방법은 [`workbuddy-gateway/runtime/README.md`](workbuddy-gateway/runtime/README.md)에 있다.
 
 게이트웨이 인증 토큰은 32자 이상의 `WORKBUDDY_GATEWAY_TOKEN`, 또는 `~/.workbuddy-cli-gateway/provider.token`에서 읽는다. 토큰이 없고 업스트림 키가 있으면 시작할 때 무작위 토큰을 만들어 같은 파일에 0600 권한으로 저장한다. 상태 폴더는 `WORKBUDDY_GATEWAY_STATE_DIR`, 토큰 파일은 `WORKBUDDY_GATEWAY_TOKEN_FILE`로 바꿀 수 있다. WorkBuddy는 키체인 기반의 **AI로 설정**과 **저장된 키 연결** 대상이 아니므로 토큰과 업스트림 키는 환경 변수나 파일로 관리한다.
 
@@ -132,7 +134,7 @@ Command Code는 CLI의 `/usage`와 같은 결제 API에서 `windowLimits.fiveHou
 
 
 - catalog.go는 모델과 한도를 모아 한 번에 교체한다. 활성화한 공급자의 공개 목록을 1분마다 갱신한다. 조회가 실패하면 Command Code와 Go만 이전 유료 목록을 유지한다. Claude, Gemini, GPT 계열은 자동 풀에서 제외한다. 학습용으로 표시된 모델과 Contributor 모델은 QUECTO_ALLOW_TRAINING=1에서만 포함한다. 다른 모델도 제공자의 데이터 정책을 확인한다.
-- workbuddy_gateway.go는 WorkBuddy 게이트웨이 토큰과 업스트림 키를 읽고, 필요하면 내장 게이트웨이 파일을 풀어 Node.js 사이드카를 시작·종료한다. 게이트웨이 프로토콜과 CLI 처리는 내장한 workbuddy-cli-gateway가 담당한다.
+- workbuddy_gateway.go는 WorkBuddy 게이트웨이 토큰과 업스트림 키를 읽고, 필요하면 내장 게이트웨이 파일을 풀어 Node.js 사이드카를 시작·종료한다. workbuddy_node.go는 플랫폼별로 내장한 공식 Node.js 런타임을 한 번 풀어 npm 설치와 사이드카 실행에 쓰고, 내장 런타임이 없는 플랫폼에서는 시스템 `node`(22 이상)를 사용한다. 게이트웨이 프로토콜과 CLI 처리는 내장한 workbuddy-cli-gateway가 담당한다.
 - engine.go가 호환 경로를 골라 최대 8회 시도한다. 400은 이번 요청만 건너뛴다. 401, 402, 403은 공급자를 5분, 429는 해당 모델을 Retry-After 또는 1분, 일시적인 서버 오류는 해당 모델을 15초 쉰다. 응답을 전달하기 시작하면 재시도하지 않는다. 연결 실패 전 공급자가 처리한 요청은 중복 과금될 수 있다.
 - main.go가 로컬 API, 대시보드, SSE를 제공한다. 최근 100회 시도를 메모리에 두고 로컬 서버에서 logs.go와 analytics.go가 장기 조회를 담당한다. 입력에는 캐시가 포함된다. JSON 본문이나 SSE 한 줄이 256 KiB를 넘으면 해당 부분의 집계를 건너뛴다. 스트리밍에서 사용량이 필요하면 지원 모델에 `stream_options.include_usage`를 요청한다. free는 모델 분류이며 요금 변경을 막는 결제 한도가 아니다.
 

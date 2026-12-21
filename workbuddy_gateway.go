@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -218,7 +219,7 @@ func workbuddyGatewayDir() string {
 	return filepath.Join(config, "QuectoLLM", "workbuddy-gateway")
 }
 
-func prepareWorkbuddyDir() (string, error) {
+func prepareWorkbuddyDir(runtime workbuddyNodeRuntime) (string, error) {
 	dir := workbuddyGatewayDir()
 	if dir == "" {
 		return "", errors.New("cannot resolve config directory")
@@ -237,15 +238,15 @@ func prepareWorkbuddyDir() (string, error) {
 	if os.Getenv("WORKBUDDY_GATEWAY_AUTO_INSTALL") == "0" {
 		return "", errors.New("official CLI package is not installed (set WORKBUDDY_GATEWAY_AUTO_INSTALL=1 or run npm install)")
 	}
-	npm, err := exec.LookPath("npm")
-	if err != nil {
+	if runtime.Npm == "" {
 		return "", errors.New("npm is required to install the official CLI package")
 	}
 	log.Print("workbuddy gateway: installing official CLI package (one time, may take a while)")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, npm, "install", "--omit=optional", "--no-audit", "--no-fund")
+	cmd := exec.CommandContext(ctx, runtime.Npm, "install", "--omit=optional", "--no-audit", "--no-fund")
 	cmd.Dir = dir
+	cmd.Env = workbuddySidecarEnv(map[string]string{"PATH": workbuddyPathWith(runtime.BinDir)})
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(output))
@@ -310,27 +311,32 @@ func workbuddySidecarEnv(overrides map[string]string) []string {
 	env := make([]string, 0, len(os.Environ())+len(overrides))
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
-		if _, replaced := overrides[name]; !replaced && !(name == "WORKBUDDY_API_KEY") {
+		if _, replaced := overrides[name]; !replaced && name != "WORKBUDDY_API_KEY" {
 			env = append(env, entry)
 		}
 	}
-	for _, name := range []string{"GATEWAY_HOST", "GATEWAY_PORT", "GATEWAY_TOKEN_FILE", "CODEBUDDY_API_KEY"} {
+	names := make([]string, 0, len(overrides))
+	for name := range overrides {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
 		env = append(env, name+"="+overrides[name])
 	}
 	return env
 }
 
-func startWorkbuddySidecar(dir, host, port, tokenFile, token, upstreamKey string) (*workbuddySidecar, error) {
-	node, err := exec.LookPath("node")
-	if err != nil {
+func startWorkbuddySidecar(runtime workbuddyNodeRuntime, dir, host, port, tokenFile, token, upstreamKey string) (*workbuddySidecar, error) {
+	if runtime.Node == "" {
 		return nil, errors.New("node (>=22) is required for the workbuddy gateway sidecar")
 	}
 	if err := writeWorkbuddyToken(tokenFile, token); err != nil {
 		return nil, fmt.Errorf("cannot write gateway token: %w", err)
 	}
-	cmd := exec.Command(node, filepath.Join(dir, "src", "main.mjs"))
+	cmd := exec.Command(runtime.Node, filepath.Join(dir, "src", "main.mjs"))
 	cmd.Dir = dir
 	cmd.Env = workbuddySidecarEnv(map[string]string{
+		"PATH":               workbuddyPathWith(runtime.BinDir),
 		"GATEWAY_HOST":       host,
 		"GATEWAY_PORT":       port,
 		"GATEWAY_TOKEN_FILE": tokenFile,
@@ -411,12 +417,17 @@ func prepareWorkbuddyGateway(c *catalogStore) func() {
 		log.Print("workbuddy gateway is not reachable at WORKBUDDY_GATEWAY_URL")
 		return stop
 	}
-	dir, err := prepareWorkbuddyDir()
+	runtime, err := resolveWorkbuddyNodeRuntime()
 	if err != nil {
 		log.Print("workbuddy gateway: ", err)
 		return stop
 	}
-	sidecar, err := startWorkbuddySidecar(dir, host, port, tokenFile, token, upstream)
+	dir, err := prepareWorkbuddyDir(runtime)
+	if err != nil {
+		log.Print("workbuddy gateway: ", err)
+		return stop
+	}
+	sidecar, err := startWorkbuddySidecar(runtime, dir, host, port, tokenFile, token, upstream)
 	if err != nil {
 		log.Print("workbuddy gateway: ", err)
 		return stop

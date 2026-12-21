@@ -2,9 +2,12 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -160,17 +163,19 @@ func TestWorkbuddyOrigin(t *testing.T) {
 }
 
 func TestWorkbuddySidecarEnv(t *testing.T) {
+	t.Setenv("PATH", "/old/path")
 	t.Setenv("GATEWAY_HOST", "old-host")
 	t.Setenv("GATEWAY_PORT", "1")
 	t.Setenv("WORKBUDDY_API_KEY", "leak")
 	t.Setenv("QUECTO_TEST_EXTRA", "kept")
 	env := workbuddySidecarEnv(map[string]string{
+		"PATH":               "/runtime/bin:/old/path",
 		"GATEWAY_HOST":       "127.0.0.1",
 		"GATEWAY_PORT":       "18796",
 		"GATEWAY_TOKEN_FILE": "/tmp/token",
 		"CODEBUDDY_API_KEY":  "upstream",
 	})
-	for _, name := range []string{"GATEWAY_HOST", "GATEWAY_PORT", "GATEWAY_TOKEN_FILE", "CODEBUDDY_API_KEY", "QUECTO_TEST_EXTRA"} {
+	for _, name := range []string{"PATH", "GATEWAY_HOST", "GATEWAY_PORT", "GATEWAY_TOKEN_FILE", "CODEBUDDY_API_KEY", "QUECTO_TEST_EXTRA"} {
 		count := 0
 		for _, entry := range env {
 			if strings.HasPrefix(entry, name+"=") {
@@ -181,7 +186,7 @@ func TestWorkbuddySidecarEnv(t *testing.T) {
 			t.Errorf("%s appears %d times", name, count)
 		}
 	}
-	if !slices.Contains(env, "GATEWAY_HOST=127.0.0.1") || !slices.Contains(env, "CODEBUDDY_API_KEY=upstream") || !slices.Contains(env, "QUECTO_TEST_EXTRA=kept") {
+	if !slices.Contains(env, "PATH=/runtime/bin:/old/path") || !slices.Contains(env, "GATEWAY_HOST=127.0.0.1") || !slices.Contains(env, "CODEBUDDY_API_KEY=upstream") || !slices.Contains(env, "QUECTO_TEST_EXTRA=kept") {
 		t.Fatal(env)
 	}
 	for _, entry := range env {
@@ -221,5 +226,61 @@ func TestNewWorkbuddyToken(t *testing.T) {
 	}
 	if strings.Trim(token, "0123456789abcdef") != "" {
 		t.Fatal(token)
+	}
+}
+
+func TestWorkbuddyNodeVersionParsing(t *testing.T) {
+	for raw, want := range map[string]int{
+		"v26.13.1\n": 26,
+		"v22.0.0":    22,
+		"v9.11.2":    9,
+	} {
+		version, major, err := parseWorkbuddyNodeVersion(raw)
+		if err != nil || major != want || version != strings.TrimSpace(raw) {
+			t.Errorf("parse(%q) = %q %d %v", raw, version, major, err)
+		}
+	}
+	if _, _, err := parseWorkbuddyNodeVersion("not-a-version"); err == nil {
+		t.Fatal("invalid version accepted")
+	}
+}
+
+func TestWorkbuddyPathWith(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/runtime/bin:/bin")
+	if got, want := workbuddyPathWith("/runtime/bin"), "/runtime/bin:/usr/bin:/bin"; got != want {
+		t.Fatalf("path = %q, want %q", got, want)
+	}
+	t.Setenv("PATH", "")
+	if got, want := workbuddyPathWith("/runtime/bin"), "/runtime/bin"; got != want {
+		t.Fatalf("empty path = %q, want %q", got, want)
+	}
+}
+
+func TestWorkbuddyEmbeddedNodeRuntime(t *testing.T) {
+	if len(workbuddyEmbeddedNodeArchive) == 0 {
+		t.Skip("no embedded node runtime for this platform")
+	}
+	sum := sha256.Sum256(workbuddyEmbeddedNodeArchive)
+	if got := hex.EncodeToString(sum[:]); got != workbuddyEmbeddedNodeArchiveSHA256 {
+		t.Fatalf("archive sha256 = %s, want %s", got, workbuddyEmbeddedNodeArchiveSHA256)
+	}
+	root := t.TempDir()
+	target := filepath.Join(root, "node-runtime")
+	marker := filepath.Join(target, ".quecto-node-runtime")
+	if err := extractWorkbuddyNodeRuntime(root, target, marker, "test-marker", workbuddyEmbeddedNodeArchive, workbuddyEmbeddedNodeVersion); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(marker)
+	if err != nil || strings.TrimSpace(string(data)) != "test-marker" {
+		t.Fatal("marker", string(data), err)
+	}
+	node := filepath.Join(target, "bin", "node")
+	version, major, err := workbuddyNodeVersion(node)
+	if err != nil || version != workbuddyEmbeddedNodeVersion || major < 22 {
+		t.Fatal("node version", version, major, err)
+	}
+	output, err := exec.Command(filepath.Join(target, "bin", "npm"), "--version").Output()
+	if err != nil || strings.TrimSpace(string(output)) == "" {
+		t.Fatal("npm wrapper", string(output), err)
 	}
 }

@@ -2,7 +2,10 @@ module quectollm
 
 go 1.27.5
 
-require modernc.org/sqlite v1.56.0
+require (
+	github.com/klauspost/compress v1.21.0
+	modernc.org/sqlite v1.56.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
