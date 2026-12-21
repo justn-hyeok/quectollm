@@ -23,7 +23,7 @@ func BenchmarkProxy(b *testing.B) {
 		size, clients int
 		virtual       bool
 	}{
-		{"Short", 1024, 1, false}, {"Stream", 1024, 1, false}, {"Long", 256 << 10, 1, false}, {"Concurrent", 16 << 10, 8, false}, {"Virtual", 16 << 10, 8, true},
+		{"Short", 1024, 1, false}, {"Stream", 1024, 1, false}, {"Long", 256 << 10, 1, false}, {"Concurrent", 16 << 10, 8, false}, {"Virtual", 16 << 10, 8, true}, {"Direct", 16 << 10, 1, true},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			reply := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n"
@@ -32,6 +32,9 @@ func BenchmarkProxy(b *testing.B) {
 			}
 			prompt := strings.Repeat("code ", tc.size/5)
 			body := `{"model":"auto","stream":true,"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"` + prompt + `"},{"role":"user","content":"continue"}]}`
+			if tc.name == "Direct" {
+				body = strings.Replace(body, `"model":"auto"`, `"model":"target"`, 1)
+			}
 			var received atomic.Int64
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, err := io.ReadAll(r.Body)
@@ -122,6 +125,12 @@ func BenchmarkProxy(b *testing.B) {
 			}
 			if tc.virtual && keys.keys[keyDigest(token)].Requests != int64(count) {
 				b.Fatal("key counter mismatch")
+			}
+			if tc.virtual {
+				var tokens int64
+				if err := logs.db.QueryRow("SELECT sum(tokens) FROM budget_usage WHERE owner='bench' AND scope='month'").Scan(&tokens); err != nil || tokens != 22*int64(count) {
+					b.Fatalf("budget mismatch: %d (%v)", tokens, err)
+				}
 			}
 			for label, d := range map[string][]time.Duration{"first": first, "total": total} {
 				slices.Sort(d)

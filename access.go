@@ -18,15 +18,20 @@ func scopedTargets(r *http.Request, targets []Target) []Target {
 	if !ok || len(key.Providers)+len(key.Models) == 0 {
 		return targets
 	}
-	allowed := make([]Target, 0, len(targets))
-	for _, t := range targets {
+	capacity := len(targets)
+	if len(key.Models) > 0 {
+		capacity = min(capacity, len(key.Models))
+	}
+	allowed := make([]Target, 0, capacity)
+	for i := range targets {
+		t := &targets[i]
 		if len(key.Providers) > 0 && !slices.Contains(key.Providers, t.Provider) {
 			continue
 		}
 		if len(key.Models) > 0 && !slices.Contains(key.Models, t.Provider+"/"+t.Model) {
 			continue
 		}
-		allowed = append(allowed, t)
+		allowed = append(allowed, *t)
 	}
 	return allowed
 }

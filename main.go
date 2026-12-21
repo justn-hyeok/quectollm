@@ -185,7 +185,9 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 			choices := []choice{}
 			seen := map[rankGroup]bool{}
 			p := j.policy.snapshot()
-			for _, t := range p.candidates(current.Load().targets, mode, path, j, p.effective(virtualKey{}), estimate{1000, int64(p.OutputReserve)}, "") {
+			list := p.candidates(current.Load().targets, mode, path, j, p.effective(virtualKey{}), estimate{1000, int64(p.OutputReserve)}, "")
+			defer releaseCandidates(list)
+			for _, t := range list {
 				key := rankGroup{t.Provider, t.Tier}
 				if !seen[key] {
 					seen[key] = true
