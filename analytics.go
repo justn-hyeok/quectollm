@@ -13,36 +13,38 @@ import (
 )
 
 type stats struct {
-	KeyID      string   `json:"key_id,omitempty"`
-	KeyName    string   `json:"key_name,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	Project    string   `json:"project,omitempty"`
-	Model      string   `json:"model,omitempty"`
-	Provider   string   `json:"provider,omitempty"`
-	Hour       string   `json:"hour,omitempty"`
-	Top        string   `json:"top_model,omitempty"`
-	Requests   int      `json:"requests"`
-	Attempts   int      `json:"attempts"`
-	Success    int      `json:"success"`
-	Recovered  int      `json:"recovered"`
-	Input      *int64   `json:"input"`
-	Output     *int64   `json:"output"`
-	Cached     *int64   `json:"cached"`
-	CacheWrite *int64   `json:"cache_write"`
-	Reasoning  *int64   `json:"reasoning"`
-	CachePct   *float64 `json:"cache_pct"`
-	AvgMS      *float64 `json:"avg_ms"`
-	P95        *int64   `json:"p95_ms"`
-	First      *float64 `json:"first_ms"`
-	TPS        *float64 `json:"tps"`
-	Cost       *float64 `json:"cost_usd"`
-	Estimated  bool     `json:"estimated"`
+	KeyID       string   `json:"key_id,omitempty"`
+	KeyName     string   `json:"key_name,omitempty"`
+	Owner       string   `json:"owner,omitempty"`
+	Project     string   `json:"project,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	Provider    string   `json:"provider,omitempty"`
+	Hour        string   `json:"hour,omitempty"`
+	Top         string   `json:"top_model,omitempty"`
+	Requests    int      `json:"requests"`
+	Attempts    int      `json:"attempts"`
+	Success     int      `json:"success"`
+	Recovered   int      `json:"recovered"`
+	Input       *int64   `json:"input"`
+	Output      *int64   `json:"output"`
+	Cached      *int64   `json:"cached"`
+	CacheWrite  *int64   `json:"cache_write"`
+	Reasoning   *int64   `json:"reasoning"`
+	CachePct    *float64 `json:"cache_pct"`
+	AvgMS       *float64 `json:"avg_ms"`
+	P50         *int64   `json:"p50_ms"`
+	SuccessPct  *float64 `json:"success_pct"`
+	MissingCost int      `json:"missing_cost"`
+	P95         *int64   `json:"p95_ms"`
+	First       *float64 `json:"first_ms"`
+	TPS         *float64 `json:"tps"`
+	Cost        *float64 `json:"cost_usd"`
+	Estimated   bool     `json:"estimated"`
 
 	seen                                                    map[string]bool
 	models                                                  map[string]int
 	latency                                                 []int64
 	ms, firstMS, firstCount, cacheInput, generated, elapsed int64
-	missingCost                                             bool
 }
 
 func addCount(n **int64, v int64) {
@@ -82,7 +84,7 @@ func (s *stats) add(e event) {
 			s.Top = id
 		}
 		if e.Cost == nil {
-			s.missingCost = true
+			s.MissingCost++
 		}
 	}
 	if e.Cost != nil {
@@ -119,11 +121,13 @@ func (s *stats) finish() {
 	if s.Cached != nil {
 		s.CachePct = ratio(*s.Cached*100, s.cacheInput)
 	}
-	if s.missingCost {
+	s.SuccessPct = ratio(int64(s.Success)*100, int64(s.Attempts))
+	if s.MissingCost > 0 {
 		s.Cost = nil
 	}
 	if len(s.latency) > 0 {
 		slices.Sort(s.latency)
+		s.P50 = &s.latency[(len(s.latency)-1)/2]
 		s.P95 = &s.latency[(len(s.latency)*95-1)/100]
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,6 +39,7 @@ func tightestQuota(windows []quota) *quota {
 }
 
 type routeRank struct {
+	measured          *stats
 	limit             *quota
 	soon              bool
 	firstMS, cachePct *float64
@@ -89,6 +91,13 @@ func (r routeRank) summary() string {
 	if r.soon {
 		parts = append(parts, "1시간 내 갱신")
 	}
+	if m := r.measured; m != nil {
+		parts = append(parts, fmt.Sprintf("모델 성공 %d/%d", m.Success, m.Attempts))
+		if m.P95 != nil {
+			parts = append(parts, fmt.Sprintf("P95 %dms", *m.P95))
+		}
+		return strings.Join(parts, " · ")
+	}
 	if r.firstMS != nil {
 		parts = append(parts, fmt.Sprintf("첫 응답 %.0fms", *r.firstMS))
 	}
@@ -112,7 +121,7 @@ func rankTargets(out []Target, history []event, path string, now time.Time) {
 	observed := make(map[rankGroup]*samples)
 	cutoff := now.Add(-time.Hour)
 	for _, e := range history {
-		if e.Endpoint != path || e.Status < 200 || e.Status >= 300 {
+		if e.CacheHit || e.Endpoint != path || e.Status < 200 || e.Status >= 300 {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, e.Time)
@@ -162,4 +171,57 @@ func rankTargets(out []Target, history []event, path string, now time.Time) {
 		ranks[key] = r
 		t.rank = r
 	}
+}
+
+// Match only the provider, model and API that actually served this request.
+func measureModels(out []Target, history []event, path string, now time.Time, minimum int) {
+	byModel := groups{}
+	for _, e := range history {
+		if e.CacheHit || e.Endpoint != path || e.Status == 499 {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, e.Time)
+		if err != nil || at.After(now) || at.Before(now.Add(-time.Hour)) {
+			continue
+		}
+		byModel.add(e.Provider+"/"+e.Model, stats{}, e)
+	}
+	for _, s := range byModel {
+		s.finish()
+	}
+	for i, t := range out {
+		s := byModel[t.Provider+"/"+t.Model]
+		if s != nil && s.Attempts >= minimum {
+			out[i].rank.measured = s
+		}
+	}
+}
+
+func compareModels(a, b *stats) int {
+	// Keep unmeasured candidates ahead of models that failed every attempt.
+	if a == nil || b == nil {
+		if a == b {
+			return 0
+		}
+		if a != nil && a.Success > 0 || b != nil && b.Success == 0 {
+			return -1
+		}
+		return 1
+	}
+	if diff := cmp.Compare(*b.SuccessPct, *a.SuccessPct); diff != 0 {
+		return diff
+	}
+	if a.P95 != nil && b.P95 != nil {
+		if diff := cmp.Compare(*a.P95, *b.P95); diff != 0 {
+			return diff
+		}
+	}
+	var x, y float64
+	if a.TPS != nil {
+		x = *a.TPS
+	}
+	if b.TPS != nil {
+		y = *b.TPS
+	}
+	return cmp.Compare(y, x)
 }

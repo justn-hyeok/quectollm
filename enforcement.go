@@ -184,6 +184,9 @@ func (p *gatewayPolicy) candidates(all []Target, model, path string, j *journal,
 	if model == "free" {
 		rankTargets(list, j.recentEvents(), path, time.Now())
 	}
+	if k.Strategy == "measured" {
+		measureModels(list, j.recentEvents(), path, time.Now(), p.MinSamples)
+	}
 	var sticky string
 	if k.Strategy == "cache" && session != "" {
 		if k.ID == "" {
@@ -228,6 +231,9 @@ func (p *gatewayPolicy) candidates(all []Target, model, path string, j *journal,
 				return 1
 			}
 			return -1
+		}
+		if k.Strategy == "measured" {
+			return compareModels(a.rank.measured, b.rank.measured)
 		}
 		return cmp.Compare(score(a), score(b))
 	})
