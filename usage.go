@@ -42,18 +42,24 @@ func (r *usageReader) Feed(chunk []byte) {
 			r.skip = true
 			r.buf = nil
 		}
-		if !r.skip {
-			r.buf = append(r.buf, part...)
-		}
-		if end {
-			r.consume()
+		if end && !r.skip && len(r.buf) == 0 {
+			r.consume(part)
+		} else {
+			if !r.skip {
+				r.buf = append(r.buf, part...)
+			}
+			if end {
+				r.consume(r.buf)
+				r.buf = r.buf[:0]
+				r.skip = false
+			}
 		}
 		chunk = rest
 	}
 }
 
 func (r *usageReader) Finish() *usage {
-	r.consume()
+	r.consume(r.buf)
 	r.buf = nil
 	return r.counts
 }
@@ -77,10 +83,7 @@ type tokenCounts struct {
 	Created           int64        `json:"cache_creation_input_tokens"`
 }
 
-func (r *usageReader) consume() {
-	data := r.buf
-	r.buf = r.buf[:0]
-	r.skip = false
+func (r *usageReader) consume(data []byte) {
 	if r.stream {
 		var ok bool
 		data, ok = bytes.CutPrefix(data, []byte("data:"))

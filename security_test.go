@@ -42,11 +42,12 @@ func TestRotationGrace(t *testing.T) {
 	if _, code := s.authorize(current, true); code != 429 {
 		t.Fatal("slot reset")
 	}
-	s.release(keyDigest(old), k.ID)
-	if v, code := s.authorize(old, true); code != 200 || v.Requests != 2 {
+	k.active.Add(-1)
+	v, code := s.authorize(old, true)
+	if code != 200 || v.Requests != 2 {
 		t.Fatal("old key charge", code)
 	}
-	s.release(keyDigest(old), k.ID)
+	v.active.Add(-1)
 	keyRequest(t, m, "PUT", suffix, `{"name":"edited","limit":2}`, 204)
 	list := keyRequest(t, m, "GET", "", "", 200)
 	if strings.Contains(list, keyDigest(old)) || strings.Contains(list, old) || strings.Contains(list, current) {

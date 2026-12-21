@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestTierFallbackAndCooldown(t *testing.T) {
@@ -114,5 +116,37 @@ func TestGoSessionAndStream(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Body.String() != body || len(j.history) != 1 || j.history[0].Usage == nil || j.history[0].Usage.Output != 8 || j.history[0].FirstMS == nil {
 		t.Fatal("stream changed or usage missing")
+	}
+}
+
+func TestFlushBeforeUpstreamFinishes(t *testing.T) {
+	const first = "data: first\n\n"
+	release := make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, first)
+		http.NewResponseController(w).Flush()
+		select {
+		case <-release:
+			io.WriteString(w, "data: [DONE]\n\n")
+		case <-r.Context().Done():
+		}
+	}))
+	defer up.Close()
+	srv := httptest.NewServer(NewEngine(func() []Target {
+		return []Target{{Provider: "go", Base: up.URL, Model: "test"}}
+	}, nil))
+	defer srv.Close()
+	defer close(release)
+	client := srv.Client()
+	client.Timeout = 3 * time.Second
+	res, err := client.Post(srv.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"test","stream":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	buf := make([]byte, len(first))
+	if _, err := io.ReadFull(res.Body, buf); err != nil || string(buf) != first {
+		t.Fatalf("first chunk %q, %v", buf, err)
 	}
 }

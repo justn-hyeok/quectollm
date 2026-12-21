@@ -42,7 +42,9 @@ func conversation(r *http.Request, p payload, salt []byte) string {
 func NewEngine(targets func() []Target, log *journal) http.Handler {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout = 90 * time.Second
-	tr.MaxIdleConnsPerHost = 16
+	tr.MaxIdleConnsPerHost = 128
+	tr.MaxIdleConns = 256
+	tr.IdleConnTimeout = 30 * time.Second
 	return engine(targets, log, tr)
 }
 
@@ -365,13 +367,14 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 				ms := time.Since(start).Milliseconds()
 				first = &ms
 			}
+			_, writeErr := w.Write(buf[:n])
+			if writeErr == nil {
+				writeErr = rc.Flush()
+			}
+			// Account for bytes received even if the client disconnected.
 			reader.Feed(buf[:n])
 			cap.appendResponse(buf[:n])
-			if _, e := w.Write(buf[:n]); e != nil {
-				status = 499
-				break
-			}
-			if e := rc.Flush(); e != nil {
+			if writeErr != nil {
 				status = 499
 				break
 			}

@@ -112,6 +112,19 @@ type rankGroup struct {
 	tier     int
 }
 
+// Live events already have a timestamp. Decoded history only has the wire value.
+func (e *event) inWindow(from, to time.Time) bool {
+	at := e.at
+	if at.IsZero() {
+		var err error
+		at, err = time.Parse(time.RFC3339Nano, e.Time)
+		if err != nil {
+			return false
+		}
+	}
+	return !at.Before(from) && !at.After(to)
+}
+
 func rankTargets(out []Target, history []event, path string, now time.Time) {
 	type samples struct {
 		first         []int64
@@ -125,14 +138,13 @@ func rankTargets(out []Target, history []event, path string, now time.Time) {
 		if e.CacheHit || e.Endpoint != path || e.Status < 200 || e.Status >= 300 {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339Nano, e.Time)
-		if err != nil || at.Before(cutoff) || at.After(now) {
+		if !e.inWindow(cutoff, now) {
 			continue
 		}
 		key := rankGroup{e.Provider, e.Tier}
 		m := observed[key]
 		if m == nil {
-			m = &samples{}
+			m = &samples{first: make([]int64, 0, len(history))}
 			observed[key] = m
 		}
 		if e.FirstMS != nil && *e.FirstMS >= 0 {
@@ -177,15 +189,16 @@ func rankTargets(out []Target, history []event, path string, now time.Time) {
 // Match only the provider, model and API that actually served this request.
 func measureModels(out []Target, history []event, path string, now time.Time, minimum int) {
 	byModel := groups{}
-	for _, e := range history {
+	cutoff := now.Add(-time.Hour)
+	for i := range history {
+		e := &history[i]
 		if e.CacheHit || e.Endpoint != path || e.Status == 499 {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339Nano, e.Time)
-		if err != nil || at.After(now) || at.Before(now.Add(-time.Hour)) {
+		if !e.inWindow(cutoff, now) {
 			continue
 		}
-		byModel.add(e.Provider+"/"+e.Model, stats{}, e)
+		byModel.add(e.Provider+"/"+e.Model, stats{}, *e)
 	}
 	for _, s := range byModel {
 		s.finish()

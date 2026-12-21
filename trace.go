@@ -13,6 +13,7 @@ import (
 )
 
 type event struct {
+	at        time.Time
 	CacheHit  bool     `json:"cache_hit,omitempty"`
 	Tier      int      `json:"tier"`
 	RequestID string   `json:"request_id"`
@@ -134,7 +135,8 @@ func (e *event) measure(t Target, reader *usageReader) {
 }
 
 func (e event) finish(log *journal, cap *capture, status int, start, until time.Time) {
-	e.Time = time.Now().UTC().Format(time.RFC3339Nano)
+	e.at = time.Now().UTC()
+	e.Time = e.at.Format(time.RFC3339Nano)
 	if !validModelLabel(e.Model) {
 		e.Model = "[redacted]"
 	}

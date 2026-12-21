@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -24,6 +25,7 @@ func BenchmarkProxy(b *testing.B) {
 		virtual       bool
 	}{
 		{"Short", 1024, 1, false}, {"Stream", 1024, 1, false}, {"Long", 256 << 10, 1, false}, {"Concurrent", 16 << 10, 8, false}, {"Virtual", 16 << 10, 8, true}, {"Direct", 16 << 10, 1, true},
+		{"Load", 16 << 10, 256, true}, {"Burst", 1024, 256, false},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			reply := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n"
@@ -35,8 +37,8 @@ func BenchmarkProxy(b *testing.B) {
 			if tc.name == "Direct" {
 				body = strings.Replace(body, `"model":"auto"`, `"model":"target"`, 1)
 			}
-			var received atomic.Int64
-			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var received, connections atomic.Int64
+			up := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, err := io.ReadAll(r.Body)
 				if err != nil || !bytes.Contains(raw, []byte(`"model":"target"`)) || !bytes.Contains(raw, []byte(prompt)) {
 					b.Error("bad upstream request")
@@ -47,6 +49,12 @@ func BenchmarkProxy(b *testing.B) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				io.WriteString(w, reply)
 			}))
+			up.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				if state == http.StateNew {
+					connections.Add(1)
+				}
+			}
+			up.Start()
 			defer up.Close()
 			dir := b.TempDir()
 			logs, err := openLogs(filepath.Join(dir, "usage.sqlite"), false, false)
@@ -60,7 +68,10 @@ func BenchmarkProxy(b *testing.B) {
 			}
 			token := virtualPrefix + rand.Text()
 			if tc.virtual {
-				keys.path = filepath.Join(dir, "keys.json")
+				keys, err = openKeys(filepath.Join(dir, "private", "keys.json"))
+				if err != nil {
+					b.Fatal(err)
+				}
 				if err := keys.save(keyDigest(token), virtualKey{ID: "bench", Name: "bench", Providers: []string{}, Models: []string{}}); err != nil {
 					b.Fatal(err)
 				}
@@ -80,7 +91,10 @@ func BenchmarkProxy(b *testing.B) {
 			srv := httptest.NewServer(state.routes("", remoteOptions{logs: logs, keys: keys, port: 8788}))
 			defer srv.Close()
 			client := srv.Client()
-			client.Timeout = 10 * time.Second
+			client.Timeout = 30 * time.Second
+			tr := client.Transport.(*http.Transport)
+			tr.MaxIdleConnsPerHost = tc.clients
+			tr.MaxIdleConns = tc.clients
 			request := func() (time.Duration, time.Duration) {
 				req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(body))
 				if tc.virtual {
@@ -109,6 +123,7 @@ func BenchmarkProxy(b *testing.B) {
 			first, total := make([]time.Duration, b.N), make([]time.Duration, b.N)
 			var wg sync.WaitGroup
 			b.ReportAllocs()
+			connections.Store(0)
 			b.ResetTimer()
 			for k := 0; k < tc.clients; k++ {
 				wg.Go(func() {
@@ -119,14 +134,16 @@ func BenchmarkProxy(b *testing.B) {
 			}
 			wg.Wait()
 			b.StopTimer()
+			b.ReportMetric(float64(connections.Load()), "new-conns")
 			var count int
 			if err := logs.db.QueryRow("SELECT count(*) FROM events WHERE json_extract(meta,'$.usage.output')=2").Scan(&count); err != nil || count != 100+b.N || received.Load() != int64(count) {
 				b.Fatalf("journal mismatch %d: %v", count, err)
 			}
-			if tc.virtual && keys.keys[keyDigest(token)].Requests != int64(count) {
-				b.Fatal("key counter mismatch")
-			}
 			if tc.virtual {
+				saved, err := openKeys(keys.path)
+				if err != nil || saved.keys[keyDigest(token)].Requests != int64(count) || keys.keys[keyDigest(token)].Requests != int64(count) {
+					b.Fatalf("key counter mismatch: %v", err)
+				}
 				var tokens int64
 				if err := logs.db.QueryRow("SELECT sum(tokens) FROM budget_usage WHERE owner='bench' AND scope='month'").Scan(&tokens); err != nil || tokens != 22*int64(count) {
 					b.Fatalf("budget mismatch: %d (%v)", tokens, err)

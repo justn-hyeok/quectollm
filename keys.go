@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -63,7 +64,8 @@ type virtualKey struct {
 	ExtraTokens  int64                 `json:"extra_tokens,omitempty"`
 	ExtraUntil   string                `json:"extra_until,omitempty"`
 
-	active int
+	// In-flight streams share this counter across edits and rotations.
+	active *atomic.Int64
 	minute int64
 	count  int
 }
@@ -285,18 +287,16 @@ func (s *keyStore) write() error {
 	return err
 }
 
-func (s *keyStore) authorizeRequest(secret string, charge bool, peer netip.Addr) (virtualKey, string, int) {
+func (s *keyStore) authorizePeer(secret string, charge bool, peer netip.Addr) (virtualKey, int) {
 	if !strings.HasPrefix(secret, virtualPrefix) {
-		return virtualKey{}, "", 401
+		return virtualKey{}, 401
 	}
 	hash := keyDigest(secret)
 	if !charge || s.path == "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		now := time.Now()
-		hash = s.resolve(hash, now)
-		k, status := s.checkKey(hash, charge, now, peer)
-		return k, hash, status
+		return s.checkKey(s.resolve(hash, now), charge, now, peer)
 	}
 
 	// The first arrival during a write leads the next batch, with no timer or background worker.
@@ -315,7 +315,7 @@ func (s *keyStore) authorizeRequest(secret string, charge bool, peer netip.Addr)
 	} else {
 		<-done
 	}
-	return q.key, q.hash, q.status
+	return q.key, q.status
 }
 
 func (s *keyStore) commitCharges() {
@@ -341,6 +341,9 @@ func (s *keyStore) commitCharges() {
 			s.keys[hash] = k
 		}
 		for _, q := range batch {
+			if q.status == 200 {
+				q.key.active.Add(-1)
+			}
 			if _, changed := before[q.hash]; changed {
 				q.key, q.status = virtualKey{}, 503
 			}
@@ -367,7 +370,7 @@ func (s *keyStore) checkKey(hash string, charge bool, now time.Time, peer netip.
 		return virtualKey{}, 403
 	}
 	if charge {
-		if k.Concurrent > 0 && k.active >= k.Concurrent {
+		if k.Concurrent > 0 && k.active != nil && k.active.Load() >= int64(k.Concurrent) {
 			return virtualKey{}, 429
 		}
 		minute := now.Unix() / 60
@@ -377,30 +380,15 @@ func (s *keyStore) checkKey(hash string, charge bool, now time.Time, peer netip.
 		if (k.RPM > 0 && k.count >= k.RPM) || (k.Limit > 0 && k.Requests >= k.Limit) {
 			return virtualKey{}, 429
 		}
-		k.active++
+		if k.active == nil {
+			k.active = new(atomic.Int64)
+		}
+		k.active.Add(1)
 		k.count++
 		k.Requests++
 		s.keys[hash] = k
 	}
 	return k, 200
-}
-
-func (s *keyStore) release(hash string, id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// A stream can outlive several rotations or deletion.
-	if s.keys[hash].ID != id {
-		for current, k := range s.keys {
-			if k.ID == id {
-				hash = current
-				break
-			}
-		}
-	}
-	if k, ok := s.keys[hash]; ok && k.ID == id && k.active > 0 {
-		k.active--
-		s.keys[hash] = k
-	}
 }
 
 func decodeKeyInput(w http.ResponseWriter, r *http.Request, dst any) bool {

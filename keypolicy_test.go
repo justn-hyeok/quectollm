@@ -23,7 +23,7 @@ func TestKeyEditExpiryAndAudit(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status)
 	}
-	s.release(keyDigest(secret), k.ID)
+	k.active.Add(-1)
 	url := "/" + k.ID
 	for _, field := range []string{`"id":"other"`, `"requests":0`, `"paused":false`, `"expires":"invalid"`, `"concurrent":-1`, `"tpm":-1`, `"daily_tokens":-1`, `"weekly_usd":-2`, `"warn_pct":101`, `"overflow":"no"`, `"strategy":"no"`, `"privacy":"no"`, `"attempts":9`, `"reserve_pct":{"go":-1}`, `"provider_tokens":{"bad":1}`, `"share_pct":{"go":100.1}`, `"share_pct":{"bad":50}`} {
 		keyRequest(t, mux, "PUT", url, `{"name":"dev",`+field+`}`, 400)
@@ -104,7 +104,7 @@ func TestConcurrentKeySlots(t *testing.T) {
 	if <-done != 200 || call("POST", "/v1/chat/completions", false) != 200 {
 		t.Fatal("slot not returned")
 	}
-	if got, _ := s.authorize(secret, false); got.Requests != 2 || got.active != 0 {
+	if got, _ := s.authorize(secret, false); got.Requests != 2 || got.active.Load() != 0 {
 		t.Fatal("invalid counters")
 	}
 }

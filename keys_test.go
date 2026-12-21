@@ -17,11 +17,6 @@ func (s *keyStore) authorize(secret string, charge bool) (virtualKey, int) {
 	return s.authorizePeer(secret, charge, netip.Addr{})
 }
 
-func (s *keyStore) authorizePeer(secret string, charge bool, peer netip.Addr) (virtualKey, int) {
-	k, _, status := s.authorizeRequest(secret, charge, peer)
-	return k, status
-}
-
 func keyRequest(t *testing.T, mux http.Handler, method, suffix, body string, want int) string {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -114,7 +109,7 @@ func TestKeyLimitConcurrent(t *testing.T) {
 	secret := createTestKey(t, mux, `{"name":"dev","rpm":0,"limit":3}`)
 	var wg sync.WaitGroup
 	var accepted atomic.Int32
-	for range 20 {
+	for range 256 {
 		wg.Go(func() {
 			if _, status := s.authorize(secret, true); status == 200 {
 				accepted.Add(1)
@@ -144,7 +139,11 @@ func TestKeyWriteFailure(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	s.register(mux)
-	secret := createTestKey(t, mux, `{"name":"dev","rpm":1}`)
+	secret := createTestKey(t, mux, `{"name":"dev","concurrent":2}`)
+	held, code := s.authorize(secret, true)
+	if code != 200 {
+		t.Fatal(code)
+	}
 	if err := os.Rename(filepath.Dir(path), filepath.Dir(path)+"-moved"); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +156,7 @@ func TestKeyWriteFailure(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if k, status := s.authorize(secret, false); status != 200 || k.Requests != 0 {
+	if k, status := s.authorize(secret, false); status != 200 || k.Requests != 1 || held.active.Load() != 1 {
 		t.Fatal("failed write changed counter")
 	}
 }
