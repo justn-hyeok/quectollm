@@ -46,7 +46,7 @@ func (s *setupService) active() *pairing {
 
 func (s *setupService) loadSaved() {
 	for _, spec := range sources {
-		if spec.id == "workbuddy" || s.current.credential(spec) != "" {
+		if s.current.credential(spec) != "" {
 			continue
 		}
 		key, blocked := s.readKey(spec.id, false)
@@ -116,7 +116,7 @@ func (s *setupService) admin(w http.ResponseWriter, r *http.Request) {
 		}
 		for i, id := range in.Providers {
 			spec := sourceFor(id)
-			if _, locked := s.locked.Load(id); locked || spec.id == "" || spec.id == "workbuddy" || slices.Contains(in.Providers[:i], id) || s.current.credential(spec) != "" {
+			if _, locked := s.locked.Load(id); locked || spec.id == "" || slices.Contains(in.Providers[:i], id) || s.current.credential(spec) != "" {
 				w.WriteHeader(400)
 				return
 			}
@@ -265,12 +265,6 @@ func (s *setupService) agent(w http.ResponseWriter, r *http.Request) {
 }
 
 func verifyProvider(spec source, key string) string {
-	if spec.id == "workbuddy" {
-		if _, err := fetch(spec, key); err != nil {
-			return "공급자 응답 형식 확인 필요"
-		}
-		return ""
-	}
 	url := spec.quotaURL
 	if spec.id == "openrouter" {
 		url = openRouterBase + "/key"

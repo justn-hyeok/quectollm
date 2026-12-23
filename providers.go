@@ -25,15 +25,6 @@ var sources = [...]source{
 	{id: "openrouter", statusURL: "https://status.openrouter.ai/config.json", name: "OpenRouter", portal: "https://openrouter.ai/settings/keys", env: "OPENROUTER_API_KEY", base: openRouterBase},
 	{id: "synthetic", statusURL: "https://status.synthetic.new/index.json", name: "Synthetic Go", portal: "https://synthetic.new/settings/api-keys", env: "SYNTHETIC_API_KEY", warning: " · 초과 사용 시 추가 과금 가능",
 		base: syntheticBase, messagesBase: "https://api.synthetic.new/anthropic/v1", quotaURL: "https://api.synthetic.new/v2/quotas"},
-	{id: "workbuddy", name: "WorkBuddy CLI", portal: "https://github.com/yazzang-homelab/workbuddy-cli-gateway", env: "WORKBUDDY_GATEWAY_TOKEN", warning: " · 로컬 CLI 게이트웨이",
-		base: workbuddyDefaultBase},
-}
-
-func (s source) baseURL() string {
-	if s.id == "workbuddy" {
-		return workbuddyGatewayBase()
-	}
-	return s.base
 }
 
 func sourceFor(id string) source {
@@ -49,13 +40,13 @@ func (s source) catalogBase() string {
 	if s.modelsBase != "" {
 		return s.modelsBase
 	}
-	return s.baseURL()
+	return s.base
 }
 
 func (t Target) endpoint(path string) string {
 	base := strings.TrimSuffix(t.Base, "/")
 	spec := sourceFor(t.Provider)
-	if path == "messages" && base == spec.baseURL() && spec.messagesBase != "" {
+	if path == "messages" && base == spec.base && spec.messagesBase != "" {
 		base = spec.messagesBase
 	}
 	return base + "/" + path
@@ -71,7 +62,6 @@ func (t Target) allowed(p payload) bool {
 
 var cruxExpiry = time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 
-const workbuddyDefaultBase = "http://127.0.0.1:18796/v1"
 const commandBase = "https://api.commandcode.ai/provider/v1"
 const openRouterBase = "https://openrouter.ai/api/v1"
 const syntheticBase = "https://api.synthetic.new/openai/v1"
@@ -100,7 +90,7 @@ type model struct {
 }
 
 func dynamic(p *provider, key string, rows []model, now time.Time) {
-	base := sourceFor(p.ID).baseURL()
+	base := sourceFor(p.ID).base
 	allowTraining := os.Getenv("QUECTO_ALLOW_TRAINING") == "1"
 	var paid []string
 	if p.ID == "openrouter" {
@@ -120,18 +110,6 @@ models:
 				continue
 			}
 			t.Endpoints = []string{chat, "messages"}
-			p.Models = append(p.Models, t)
-			continue
-		}
-		if p.ID == "workbuddy" {
-			if strings.Contains(id, "image") || strings.Contains(id, "video") {
-				continue
-			}
-			// The local gateway exposes OpenAI Chat Completions only.
-			t.Endpoints = []string{chat}
-			if strings.Contains(id, "flash") {
-				t.Tier = 1
-			}
 			p.Models = append(p.Models, t)
 			continue
 		}

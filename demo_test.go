@@ -65,7 +65,7 @@ func TestQuotaOrderingAndFreeOnly(t *testing.T) {
 			if len(c.targets) != 1 {
 				t.Fatal("paid route in free-only mode")
 			}
-		} else if len(c.targets) != 5 || c.targets[1].Provider != "synthetic" || c.targets[2].Provider != "command" || c.targets[3].Provider != "openrouter" || c.targets[4].Provider != "workbuddy" {
+		} else if len(c.targets) != 4 || c.targets[1].Provider != "synthetic" || c.targets[2].Provider != "command" || c.targets[3].Provider != "openrouter" {
 			t.Fatal(c.targets)
 		}
 	}

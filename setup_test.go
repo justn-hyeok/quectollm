@@ -153,21 +153,16 @@ func TestVerifyProvider(t *testing.T) {
 	prev := http.DefaultTransport
 	defer func() { http.DefaultTransport = prev }()
 	key := rand.Text()
-	t.Setenv("WORKBUDDY_GATEWAY_URL", "http://127.0.0.1:18796/v1")
 	for _, spec := range sources {
 		address := spec.quotaURL
 		if spec.id == "openrouter" {
 			address = openRouterBase + "/key"
-		}
-		if spec.id == "workbuddy" {
-			address = spec.catalogBase() + "/models"
 		}
 		data := map[string]string{
 			"command":    `{"windowLimits":{"weekly":{"used":1,"cap":10}}}`,
 			"go":         `{"usage":{"weekly":{"percent":10}}}`,
 			"openrouter": `{"data":{"label":"test"}}`,
 			"synthetic":  `{"subscription":{"requests":1,"limit":10}}`,
-			"workbuddy":  `{"object":"list","data":[{"id":"fast-model"}]}`,
 		}[spec.id]
 		for _, status := range []int{200, 401, 307} {
 			http.DefaultTransport = setupTransport(func(r *http.Request) (*http.Response, error) {

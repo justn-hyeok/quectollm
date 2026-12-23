@@ -3,5 +3,3 @@
 !go.sum
 !*.go
 !index.html
-!workbuddy-gateway
-!workbuddy-gateway/**

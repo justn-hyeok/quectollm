@@ -5,26 +5,9 @@ package main
 /*
 #cgo CFLAGS: -x objective-c -fblocks
 #cgo LDFLAGS: -framework Cocoa -framework WebKit
-#include <signal.h>
 #include <stdlib.h>
-#include <unistd.h>
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
-
-@interface QuectoAppDelegate : NSObject <NSApplicationDelegate>
-@property(assign) int sidecarGroup;
-@end
-@implementation QuectoAppDelegate
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
- int group=self.sidecarGroup;
- if (group > 0) {
-  kill(-group, SIGTERM);
-  for (int i=0; i<60 && kill(-group, 0) == 0; i++) usleep(50000);
-  kill(-group, SIGKILL);
- }
- return NSTerminateNow;
-}
-@end
 
 @interface DashboardLink : NSObject <NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate>
 @property(retain) NSURL *url;
@@ -142,12 +125,9 @@ package main
 }
 @end
 
-static void runMenu(const char *url, const char *executable, int sidecarGroup){
+static void runMenu(const char *url, const char *executable){
  @autoreleasepool {
  NSApplication *app=[NSApplication sharedApplication];
- QuectoAppDelegate *delegate=[[QuectoAppDelegate alloc] init];
- delegate.sidecarGroup=sidecarGroup;
- app.delegate=delegate;
  [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
  NSStatusItem *item=[[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
  NSString *mark=@"<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 64 64'>"
@@ -244,5 +224,5 @@ func menu(url string) {
 	address, executable := C.CString(url), C.CString(loginExecutable())
 	defer C.free(unsafe.Pointer(address))
 	defer C.free(unsafe.Pointer(executable))
-	C.runMenu(address, executable, C.int(workbuddySidecarGroup.Load()))
+	C.runMenu(address, executable)
 }

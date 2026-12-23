@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 
 	"sync"
@@ -321,19 +320,9 @@ func main() {
 	if loopback && *tray && !*demo {
 		opts.setup = localSetup(&current)
 	}
-	stopWorkbuddy := func() {}
 	if *demo {
 		current.Store(demoCatalog())
 	} else {
-		stopWorkbuddy = prepareWorkbuddyGateway(&current)
-		defer stopWorkbuddy()
-		signals := make(chan os.Signal, 1)
-		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-		go func() {
-			<-signals
-			stopWorkbuddy()
-			os.Exit(0)
-		}()
 		current.refresh(*freeOnly)
 		go func() {
 			for range time.Tick(time.Minute) {
@@ -347,17 +336,9 @@ func main() {
 	url := "http://" + ln.Addr().String()
 	log.Print(url)
 	if *tray && loopback {
-		go func() {
-			if err := srv.Serve(ln); err != nil {
-				stopWorkbuddy()
-				log.Fatal(err)
-			}
-		}()
+		go func() { log.Fatal(srv.Serve(ln)) }()
 		menu(url)
 		return
 	}
-	if err := srv.Serve(ln); err != nil {
-		stopWorkbuddy()
-		log.Fatal(err)
-	}
+	log.Fatal(srv.Serve(ln))
 }

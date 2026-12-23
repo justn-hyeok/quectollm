@@ -25,17 +25,14 @@ func TestCatalogPolicy(t *testing.T) {
 	if len(p.Models) != 0 {
 		t.Fatal("expired promotion")
 	}
-	for _, spec := range sources {
-		t.Setenv(spec.env, "")
-		if spec.alias != "" {
-			t.Setenv(spec.alias, "")
-		}
+	for _, name := range []string{"CMD_API_KEY", "COMMAND_CODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY", "SYNTHETIC_API_KEY"} {
+		t.Setenv(name, "")
 	}
 	var current catalogStore
 	current.refresh(false)
 	c := current.Load()
-	if len(c.providers) != len(sources) || len(c.targets) != 0 {
-		t.Fatal("expected all providers and no routes without keys")
+	if len(c.providers) != 4 || len(c.targets) != 0 {
+		t.Fatal("expected four providers and no routes without keys")
 	}
 }
 
@@ -71,20 +68,12 @@ func TestLiveCatalog(t *testing.T) {
 	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
 	for _, spec := range sources {
 		id := spec.id
-		key := os.Getenv(spec.env)
-		if id == "workbuddy" && key == "" {
-			key = workbuddyToken()
-			if key == "" || !workbuddyHealthy("http://127.0.0.1:18796") && os.Getenv("WORKBUDDY_GATEWAY_URL") == "" {
-				t.Log(id, "skipped: local gateway token is not available")
-				continue
-			}
-		}
-		rows, err := fetch(spec, key)
+		rows, err := fetch(spec.catalogBase())
 		if err != nil {
 			t.Fatal(err)
 		}
 		p := provider{ID: id}
-		dynamic(&p, key, rows, time.Now())
+		dynamic(&p, "", rows, time.Now())
 		counts := [3]int{}
 		for _, m := range p.Models {
 			counts[m.Tier]++
@@ -97,10 +86,6 @@ func TestLiveCatalog(t *testing.T) {
 		} else if id == "synthetic" {
 			if counts[2] == 0 || counts[2] != len(p.Models) {
 				t.Fatal("expected non-free models")
-			}
-		} else if id == "workbuddy" {
-			if counts[1]+counts[2] == 0 {
-				t.Fatal("missing routes")
 			}
 		} else if counts[1] == 0 || counts[2] == 0 {
 			t.Fatal("missing routes")
