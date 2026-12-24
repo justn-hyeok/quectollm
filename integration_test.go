@@ -31,8 +31,8 @@ func TestCatalogPolicy(t *testing.T) {
 	var current catalogStore
 	current.refresh(false)
 	c := current.Load()
-	if len(c.providers) != 4 || len(c.targets) != 0 {
-		t.Fatal("expected four providers and no routes without keys")
+	if len(c.providers) != len(sources) || len(c.targets) != 0 {
+		t.Fatal("expected all providers and no routes without keys")
 	}
 }
 
@@ -67,6 +67,9 @@ func TestLiveCatalog(t *testing.T) {
 	}
 	t.Setenv("QUECTO_OPENROUTER_MODELS", "")
 	for _, spec := range sources {
+		if spec.id == "devin" {
+			continue
+		}
 		id := spec.id
 		rows, err := fetch(spec.catalogBase())
 		if err != nil {

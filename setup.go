@@ -46,7 +46,7 @@ func (s *setupService) active() *pairing {
 
 func (s *setupService) loadSaved() {
 	for _, spec := range sources {
-		if s.current.credential(spec) != "" {
+		if spec.id == "devin" || s.current.credential(spec) != "" {
 			continue
 		}
 		key, blocked := s.readKey(spec.id, false)
@@ -116,7 +116,7 @@ func (s *setupService) admin(w http.ResponseWriter, r *http.Request) {
 		}
 		for i, id := range in.Providers {
 			spec := sourceFor(id)
-			if _, locked := s.locked.Load(id); locked || spec.id == "" || slices.Contains(in.Providers[:i], id) || s.current.credential(spec) != "" {
+			if _, locked := s.locked.Load(id); locked || spec.id == "devin" || spec.id == "" || slices.Contains(in.Providers[:i], id) || s.current.credential(spec) != "" {
 				w.WriteHeader(400)
 				return
 			}

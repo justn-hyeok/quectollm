@@ -16,6 +16,9 @@ func TestSetup(t *testing.T) {
 	var c catalogStore
 	c.Store(newCatalog())
 	for _, spec := range sources {
+		if spec.id == "devin" {
+			continue
+		}
 		t.Setenv(spec.env, "")
 		if spec.alias != "" {
 			t.Setenv(spec.alias, "")
@@ -154,6 +157,9 @@ func TestVerifyProvider(t *testing.T) {
 	defer func() { http.DefaultTransport = prev }()
 	key := rand.Text()
 	for _, spec := range sources {
+		if spec.id == "devin" {
+			continue
+		}
 		address := spec.quotaURL
 		if spec.id == "openrouter" {
 			address = openRouterBase + "/key"
@@ -195,6 +201,9 @@ func TestSavedKeyApproval(t *testing.T) {
 	var c catalogStore
 	c.Store(newCatalog())
 	for _, spec := range sources {
+		if spec.id == "devin" {
+			continue
+		}
 		t.Setenv(spec.env, "")
 		if spec.alias != "" {
 			t.Setenv(spec.alias, "")

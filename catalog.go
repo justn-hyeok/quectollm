@@ -101,6 +101,12 @@ func (current *catalogStore) refresh(freeOnly bool) {
 	for i := range c.providers {
 		p := &c.providers[i]
 		spec := sources[i]
+		if spec.id == "devin" {
+			if current.policy.snapshot().DevinEnabled {
+				wg.Go(func() { loadDevin(p) })
+			}
+			continue
+		}
 		key := current.credential(spec)
 		if key == "" {
 			continue
