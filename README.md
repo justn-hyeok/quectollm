@@ -202,3 +202,7 @@ Command Code는 CLI의 `/usage`와 같은 결제 API에서 `windowLimits.fiveHou
     QUECTO_TEST_PUBLIC=1 go test -count=1 -run TestLiveCatalog -v
 
 컨테이너는 헤드리스 라우터만 제공한다. 마지막 검사는 키 없이 공개 모델 목록 네 개만 조회한다.
+
+## 라이선스
+
+[MIT](LICENSE)
