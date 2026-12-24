@@ -81,6 +81,7 @@ td button+button{margin-left:4px}
 .ok{color:var(--accent)}.tag.ok{background:#1e322b}
 .warn,.remove{color:var(--warm)}.tag.warn{background:#39281f}
 .empty,#statsEmpty,#empty{padding:48px 12px;text-align:center;color:var(--muted)}
+#providers>article:last-child:nth-child(odd){grid-column:1/-1}
 #providers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
 article{padding:20px;display:flex;flex-direction:column;gap:8px}
 article h3{font-weight:600}
@@ -382,6 +383,7 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <label><input type="checkbox" value="go">OpenCode</label>
 <label><input type="checkbox" value="synthetic">Synthetic</label>
 <label><input type="checkbox" value="openrouter">OpenRouter</label>
+<label><input type="checkbox" value="devin">Devin CLI</label>
 </div></div>
 <label>허용 IP · 비워 두면 전체<input id="allowedIPs" placeholder="192.168.1.10, 10.1.0.0/16" autocomplete="off"></label>
 <p>직접 연결의 IPv4·IPv6 주소나 CIDR을 쉼표로 구분해 최대 64개까지 입력하세요. 지정하면 터널과 프록시 전달 헤더가 있는 요청은 거절됩니다.</p>
@@ -479,6 +481,11 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 <details class="policyBlock">
 <summary>상태 확인과 장애 알림</summary>
 <div><div class="pair" id="policyHealth"></div><p>모델 실측 우선은 최소 시도 수를 채운 모델의 성공률, P95 응답 시간, 초당 토큰 순으로 비교합니다. 지연 시간이나 오류 건수를 0으로 설정하면 해당 알림이 꺼집니다. 라우팅 현황의 알림·변경 이력에서 확인하세요.</p></div>
+</details>
+<details class="policyBlock">
+<summary>Devin CLI</summary>
+<div><label><input id="devinEnabled" type="checkbox"> 로그인된 Devin CLI의 무료 SWE 모델 사용</label>
+<p>최대 1분 뒤 목록에 표시됩니다. 직접 선택하거나 그룹에 추가한 경우에만 텍스트 채팅을 보냅니다. 공급자 제한이 없는 키도 사용할 수 있으며 Devin에 대화가 저장될 수 있습니다.</p></div>
 </details>
 <details class="policyBlock">
 <summary>응답 캐시와 Prometheus</summary>
@@ -727,6 +734,7 @@ function showPair(session,notice){
     if(notice){hint.textContent=notice;return}
     hint.textContent='이 맥에서 사용할 공급자를 선택하세요. 기존 키는 유지됩니다.'
     for(const [id,name] of names){
+      if(id==='devin')continue
       const label=add(options,'label','')
       const input=add(label,'input','')
       input.type='checkbox'
@@ -912,7 +920,7 @@ function openRotation(k){
 }
 const protections={off:'끄기',mask:'가리기',block:'차단'}
 const providerChecks=[...el('keyProviders').querySelectorAll('input')]
-const modelPattern='(command|go|synthetic|openrouter)/[^\\s,]+'
+const modelPattern='(command|go|synthetic|openrouter|devin)/[^\\s,]+'
 function numeric(parent,label,id,value,min=0,max=Number.MAX_SAFE_INTEGER,step=1){
   const input=add(add(parent,'label',label),'input','')
   if(id)input.id=id
@@ -1244,6 +1252,7 @@ function sharedRow(id='',budget={}){
 }
 function fillPolicy(p){
   el('cacheSeconds').value=p.cache_seconds||0
+  el('devinEnabled').checked=!!p.devin_enabled
   el('metricsEnabled').checked=!!p.metrics
   el('policyBudgets').replaceChildren()
   for(const [name,budget] of Object.entries(p.shared_budgets||{}))sharedRow(name,budget)
@@ -1285,7 +1294,7 @@ el('policySave').onclick=()=>{
   const fields=el('policyFields')
   if(!checkFields(fields))return
   const p={attempts:val('policyattempts'),strategy:el('policystrategy').value,privacy:el('policyprivacy').value,
-    cache_seconds:val("cacheSeconds"),metrics:el("metricsEnabled").checked,provider_pools:providerMap('provider_pools'),groups:[],rates:[],patterns:[]}
+    cache_seconds:val("cacheSeconds"),devin_enabled:el("devinEnabled").checked,metrics:el("metricsEnabled").checked,provider_pools:providerMap('provider_pools'),groups:[],rates:[],patterns:[]}
   for(const [field] of policyNumbers)p[field]=val('policy-'+field)
   p.shared_budgets=Object.create(null)
   for(const item of el('policyBudgets').children){

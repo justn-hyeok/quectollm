@@ -19,6 +19,9 @@ func demoCatalog() *catalog {
 	c.quotas["synthetic"] = []quota{window("구독", 54, 3)}
 	for i := range c.providers {
 		p := &c.providers[i]
+		if p.ID == "devin" {
+			continue
+		}
 		p.Note = "모의 구독"
 		t := Target{Provider: p.ID, Model: "deepseek-v4.1-flash", Tier: 2, Base: "https://" + p.ID + ".invalid/v1", Endpoints: []string{chat}}
 		switch p.ID {

@@ -173,6 +173,22 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		denied := map[budgetScope]float64{}
 
 		for _, t := range list {
+			var prompt string
+			var stream bool
+			if t.Provider == "devin" {
+				if !policy.DevinEnabled || (model != "devin/"+t.Model && !strings.HasPrefix(model, "group/")) {
+					continue
+				}
+				var valid bool
+				prompt, stream, valid = devinPrompt(p)
+				if !valid {
+					if adaptive {
+						continue
+					}
+					fail(400, "Devin CLI supports one text chat without tools or structured output")
+					return
+				}
+			}
 			if blocked[t.Provider] || !t.allowed(p) {
 				continue
 			}
@@ -276,7 +292,12 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			attempts++
 			t.Key = ""
 			start := time.Now()
-			res, err := client.Do(req)
+			var res *http.Response
+			if t.Provider == "devin" {
+				res, err = devinCompletion(r.Context(), t.Model, prompt, stream)
+			} else {
+				res, err = client.Do(req)
+			}
 			status = 502
 			retry := ""
 			if err == nil {

@@ -49,6 +49,7 @@ type gatewayPolicy struct {
 	RPM           int              `json:"rpm"`
 	OutputReserve int              `json:"output_reserve"`
 	WarnPct       int              `json:"warn_pct"`
+	DevinEnabled  bool             `json:"devin_enabled,omitempty"`
 	StatusMinutes int              `json:"status_minutes"`
 	ErrorMinutes  int              `json:"error_minutes"`
 	ErrorCount    int              `json:"error_count"`

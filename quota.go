@@ -97,9 +97,18 @@ func parseQuota(id string, data []byte) []quota {
 				Limit    float64
 				RenewsAt string
 			}
+			PlanWeeklyLimit *struct{ PercentRemaining *float64 }
 		}
 		if json.Unmarshal(data, &body) != nil {
 			return nil
+		}
+		// Newer plans leave subscription.requests at 0. Their nextRegenAt is only a partial refill, not a reset.
+		if w := body.PlanWeeklyLimit; w != nil {
+			if w.PercentRemaining != nil && *w.PercentRemaining <= 100 {
+				used := 100 - *w.PercentRemaining
+				add("구독", &used, 100, "")
+			}
+			return out
 		}
 		s := body.Subscription
 		add("구독", s.Requests, s.Limit, s.RenewsAt)
