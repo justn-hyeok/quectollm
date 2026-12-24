@@ -107,7 +107,7 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 				if _, ok := opts.setup.locked.Load(spec.id); ok {
 					locked = append(locked, spec.id)
 				}
-				if current.credential(spec) != "" {
+				if current.credential(spec) != "" || (spec.id == "devin" && current.policy.snapshot().DevinEnabled) {
 					configured = append(configured, spec.id)
 				}
 			}

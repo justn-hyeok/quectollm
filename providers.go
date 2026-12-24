@@ -25,6 +25,7 @@ var sources = [...]source{
 	{id: "openrouter", statusURL: "https://status.openrouter.ai/config.json", name: "OpenRouter", portal: "https://openrouter.ai/settings/keys", env: "OPENROUTER_API_KEY", base: openRouterBase},
 	{id: "synthetic", statusURL: "https://status.synthetic.new/index.json", name: "Synthetic Go", portal: "https://synthetic.new/settings/api-keys", env: "SYNTHETIC_API_KEY", warning: " · 초과 사용 시 추가 과금 가능",
 		base: syntheticBase, messagesBase: "https://api.synthetic.new/anthropic/v1", quotaURL: "https://api.synthetic.new/v2/quotas"},
+	{id: "devin", name: "Devin CLI", base: "devin://local", warning: "정책에서 Devin CLI 활성화"},
 }
 
 func sourceFor(id string) source {

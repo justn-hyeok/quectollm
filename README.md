@@ -30,6 +30,8 @@ Load at least one key into your shell from a secret manager, then run `./quectol
 
 On macOS, `./quectollm -tray` runs it from the menu bar and can store keys in Keychain. See [APP.md](APP.md) (Korean).
 
+If the official Devin CLI is installed and signed in on the same machine, you can also turn on its free SWE models in the dashboard's default policy. This is off by default, text-only, and used only when you name a `devin/` model or add one to a group. Devin may keep its own copy of the conversation.
+
 Set your client's base URL:
 
 - OpenAI-compatible: `http://127.0.0.1:8787/v1`

@@ -181,6 +181,9 @@ func (p *gatewayPolicy) candidates(all []Target, model, path string, j *journal,
 		model = "auto"
 	}
 	list := routeCandidates(all, model, path, j)
+	if !group && (model == "auto" || model == "free") {
+		list = slices.DeleteFunc(list, func(t Target) bool { return t.Provider == "devin" })
+	}
 	if len(p.prices) > 0 {
 		for i, t := range list {
 			if price := p.prices[t.Provider+"/"+t.Model]; price != nil && t.Tier > 0 {
