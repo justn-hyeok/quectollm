@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -45,11 +46,48 @@ func NewEngine(targets func() []Target, log *journal) http.Handler {
 	tr.MaxIdleConnsPerHost = 128
 	tr.MaxIdleConns = 256
 	tr.IdleConnTimeout = 30 * time.Second
-	return engine(targets, log, tr)
+	return engine(targets, log, idleTransport{tr, 5 * time.Minute})
+}
+
+// Cancel an upstream request that makes no progress for limit, however long it has run.
+type idleTransport struct {
+	http.RoundTripper
+	limit time.Duration
+}
+
+type idleBody struct {
+	io.ReadCloser
+	timer  *time.Timer
+	limit  time.Duration
+	cancel context.CancelFunc
+}
+
+func (t idleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(r.Context())
+	timer := time.AfterFunc(t.limit, cancel)
+	res, err := t.RoundTripper.RoundTrip(r.WithContext(ctx))
+	if err != nil {
+		timer.Stop()
+		cancel()
+		return nil, err
+	}
+	res.Body = &idleBody{res.Body, timer, t.limit, cancel}
+	return res, nil
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.limit)
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleBody) Close() error {
+	b.timer.Stop()
+	b.cancel()
+	return b.ReadCloser.Close()
 }
 
 func engine(targets func() []Target, log *journal, transport http.RoundTripper) http.Handler {
-	client := &http.Client{Timeout: 15 * time.Minute, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	salt := []byte(rand.Text())
 	var mu sync.Mutex
 	paused := map[string]time.Time{}
