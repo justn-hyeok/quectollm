@@ -156,7 +156,7 @@ func TestServer(t *testing.T) {
 }
 
 func TestFallbackCodes(t *testing.T) {
-	for _, code := range []int{400, 401, 402, 403, 429, 502, 503} {
+	for _, code := range []int{400, 401, 402, 403, 404, 408, 410, 429, 502, 503, 529} {
 		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") == "Bearer first" {
 				w.WriteHeader(code)

@@ -162,6 +162,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		}
 
 		status := 503
+		var detail, rejected []byte
 		blocked := map[string]bool{}
 		var earliest time.Time
 		matched := false
@@ -188,6 +189,10 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 					fail(400, "Devin CLI supports one text chat without tools or structured output")
 					return
 				}
+			}
+			// A bad request must not spend money on another provider.
+			if rejected != nil && t.Tier > 0 {
+				continue
 			}
 			if blocked[t.Provider] || !t.allowed(p) {
 				continue
@@ -290,6 +295,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 				req.Header.Set("User-Agent", spec.userAgent)
 			}
 			attempts++
+			secret := t.Key
 			t.Key = ""
 			start := time.Now()
 			var res *http.Response
@@ -298,7 +304,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			} else {
 				res, err = client.Do(req)
 			}
-			status = 502
+			status, detail = 502, nil
 			retry := ""
 			if err == nil {
 				status = res.StatusCode
@@ -307,9 +313,14 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 					return
 				}
 				retry = res.Header.Get("Retry-After")
-				res.Body.Close()
-				if status >= 300 && status < 400 {
+				if status < 400 {
 					status = 502
+				} else {
+					detail = providerError(res.Body, secret)
+				}
+				res.Body.Close()
+				if status == 400 {
+					rejected = detail
 				}
 			}
 			if settle != nil {
@@ -356,11 +367,41 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			fail(404, "No matching model for this endpoint")
 			return
 		}
-		if !earliest.IsZero() {
+		if rejected != nil {
+			status, detail = 400, rejected
+		} else if !earliest.IsZero() {
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(earliest).Seconds())+1)))
 		}
-		fail(status, "No available route or upstream rejected request")
+		if detail == nil {
+			fail(status, noRoute)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write(detail)
 	})
+}
+
+const noRoute = "No available route or upstream rejected request"
+
+// Always return JSON. Provider HTML would run on the dashboard's origin.
+func providerError(body io.ReadCloser, key string) []byte {
+	// A stalled error body must not hold up the next candidate.
+	defer time.AfterFunc(5*time.Second, func() { body.Close() }).Stop()
+	data, _ := io.ReadAll(io.LimitReader(body, 64<<10))
+	if key != "" {
+		data = bytes.ReplaceAll(data, []byte(key), []byte("[redacted]"))
+	}
+	var fields payload
+	if json.Unmarshal(data, &fields) != nil || fields == nil {
+		text := strings.TrimSpace(string(data))
+		if text == "" {
+			text = noRoute
+		}
+		data, _ = json.Marshal(map[string]any{"error": map[string]string{"message": text}})
+	}
+	data, _ = new(gatewayPolicy).protect(data, "mask")
+	return data
 }
 
 var streamBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
