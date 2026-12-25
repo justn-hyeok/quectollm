@@ -61,7 +61,9 @@ func (p *gatewayPolicy) protect(body []byte, mode string) ([]byte, bool) {
 	model := obj["model"]
 	delete(obj, "model")
 	clean(obj)
-	obj["model"] = model
+	if model != nil {
+		obj["model"] = model
+	}
 	if !changed {
 		return body, false
 	}

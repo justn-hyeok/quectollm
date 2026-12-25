@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -45,11 +46,48 @@ func NewEngine(targets func() []Target, log *journal) http.Handler {
 	tr.MaxIdleConnsPerHost = 128
 	tr.MaxIdleConns = 256
 	tr.IdleConnTimeout = 30 * time.Second
-	return engine(targets, log, tr)
+	return engine(targets, log, idleTransport{tr, 5 * time.Minute})
+}
+
+// Cancel an upstream request that makes no progress for limit, however long it has run.
+type idleTransport struct {
+	http.RoundTripper
+	limit time.Duration
+}
+
+type idleBody struct {
+	io.ReadCloser
+	timer  *time.Timer
+	limit  time.Duration
+	cancel context.CancelFunc
+}
+
+func (t idleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(r.Context())
+	timer := time.AfterFunc(t.limit, cancel)
+	res, err := t.RoundTripper.RoundTrip(r.WithContext(ctx))
+	if err != nil {
+		timer.Stop()
+		cancel()
+		return nil, err
+	}
+	res.Body = &idleBody{res.Body, timer, t.limit, cancel}
+	return res, nil
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.limit)
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleBody) Close() error {
+	b.timer.Stop()
+	b.cancel()
+	return b.ReadCloser.Close()
 }
 
 func engine(targets func() []Target, log *journal, transport http.RoundTripper) http.Handler {
-	client := &http.Client{Timeout: 15 * time.Minute, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	salt := []byte(rand.Text())
 	var mu sync.Mutex
 	paused := map[string]time.Time{}
@@ -162,6 +200,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 		}
 
 		status := 503
+		var detail, rejected []byte
 		blocked := map[string]bool{}
 		var earliest time.Time
 		matched := false
@@ -188,6 +227,10 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 					fail(400, "Devin CLI supports one text chat without tools or structured output")
 					return
 				}
+			}
+			// A bad request must not spend money on another provider.
+			if rejected != nil && t.Tier > 0 {
+				continue
 			}
 			if blocked[t.Provider] || !t.allowed(p) {
 				continue
@@ -290,6 +333,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 				req.Header.Set("User-Agent", spec.userAgent)
 			}
 			attempts++
+			secret := t.Key
 			t.Key = ""
 			start := time.Now()
 			var res *http.Response
@@ -298,7 +342,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			} else {
 				res, err = client.Do(req)
 			}
-			status = 502
+			status, detail = 502, nil
 			retry := ""
 			if err == nil {
 				status = res.StatusCode
@@ -307,9 +351,14 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 					return
 				}
 				retry = res.Header.Get("Retry-After")
-				res.Body.Close()
-				if status >= 300 && status < 400 {
+				if status < 400 {
 					status = 502
+				} else {
+					detail = providerError(res.Body, secret)
+				}
+				res.Body.Close()
+				if status == 400 {
+					rejected = detail
 				}
 			}
 			if settle != nil {
@@ -356,11 +405,41 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			fail(404, "No matching model for this endpoint")
 			return
 		}
-		if !earliest.IsZero() {
+		if rejected != nil {
+			status, detail = 400, rejected
+		} else if !earliest.IsZero() {
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(earliest).Seconds())+1)))
 		}
-		fail(status, "No available route or upstream rejected request")
+		if detail == nil {
+			fail(status, noRoute)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write(detail)
 	})
+}
+
+const noRoute = "No available route or upstream rejected request"
+
+// Always return JSON. Provider HTML would run on the dashboard's origin.
+func providerError(body io.ReadCloser, key string) []byte {
+	// A stalled error body must not hold up the next candidate.
+	defer time.AfterFunc(5*time.Second, func() { body.Close() }).Stop()
+	data, _ := io.ReadAll(io.LimitReader(body, 64<<10))
+	if key != "" {
+		data = bytes.ReplaceAll(data, []byte(key), []byte("[redacted]"))
+	}
+	var fields payload
+	if json.Unmarshal(data, &fields) != nil || fields == nil {
+		text := strings.TrimSpace(string(data))
+		if text == "" {
+			text = noRoute
+		}
+		data, _ = json.Marshal(map[string]any{"error": map[string]string{"message": text}})
+	}
+	data, _ = new(gatewayPolicy).protect(data, "mask")
+	return data
 }
 
 var streamBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}

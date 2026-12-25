@@ -109,8 +109,8 @@ func routeCandidates(targets []Target, model, path string, log *journal) []Targe
 
 func backoff(status int, retry string) time.Duration {
 	switch status {
-	case 400:
-		return 0 // Request-specific, keep the model available for other prompts.
+	case 400, 404, 410:
+		return 0 // May be request-specific, keep the model available for other prompts.
 	case 401, 402, 403:
 		return 5 * time.Minute
 	case 429:
@@ -121,9 +121,12 @@ func backoff(status int, retry string) time.Duration {
 			return time.Until(date)
 		}
 		return time.Minute
-	case 500, 502, 503, 504:
+	case 408:
 		return 15 * time.Second
 	default:
+		if status >= 500 {
+			return 15 * time.Second
+		}
 		return -1
 	}
 }

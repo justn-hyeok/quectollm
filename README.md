@@ -51,7 +51,7 @@ Then choose a model. `GET /v1/models` lists the names.
 
 Within a price tier, `auto` and `quality` favor the provider with the most quota left. Upcoming resets, recent response time and cache use adjust the order. Providers reporting a full outage move to the back. The request log shows why each attempt was made.
 
-A request gets up to eight attempts. Once a response starts reaching your client, it is never retried.
+A request gets up to eight attempts. Retired models, rate limits and server errors move it to the next candidate, but a request rejected as invalid (400) is never passed on to a paid model. If every candidate fails, you get the provider's own status and error, with keys removed. Once a response starts reaching your client, it is never retried. A long response keeps running as long as data arrives, and is cut after five minutes of silence.
 
 ## Before you rely on it
 
