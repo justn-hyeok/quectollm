@@ -20,6 +20,10 @@ const maxUsageBytes = 256 << 10
 
 type usageReader struct {
 	stream bool
+
+	terminal, pending string
+	oversized         bool
+
 	skip   bool
 	buf    []byte
 	counts *usage
@@ -40,6 +44,7 @@ func (r *usageReader) Feed(chunk []byte) {
 		}
 		if len(part) > maxUsageBytes-len(r.buf) {
 			r.skip = true
+			r.oversized = true
 			r.buf = nil
 		}
 		if end && !r.skip && len(r.buf) == 0 {
@@ -55,6 +60,23 @@ func (r *usageReader) Feed(chunk []byte) {
 			}
 		}
 		chunk = rest
+	}
+}
+
+// A terminal SSE event must end with an empty line. A partial final
+// line may contain usage but must not count as a delivered event.
+func (r *usageReader) outcome(endpoint string, status int) string {
+	switch {
+	case !r.stream || status == 499:
+		return ""
+	case status == 502:
+		return "interrupted"
+	case r.terminal == endpoint && endpoint != "":
+		return "complete"
+	case r.oversized:
+		return "unknown"
+	default:
+		return "interrupted"
 	}
 }
 
@@ -85,10 +107,36 @@ type tokenCounts struct {
 
 func (r *usageReader) consume(data []byte) {
 	if r.stream {
+		if len(bytes.TrimSuffix(data, []byte("\r"))) == 0 {
+			if r.pending != "" {
+				r.terminal = r.pending
+				r.pending = ""
+			}
+			return
+		}
 		var ok bool
 		data, ok = bytes.CutPrefix(data, []byte("data:"))
 		if !ok {
 			return
+		}
+	}
+	if r.stream {
+		switch {
+		case bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")):
+			r.pending = "chat/completions"
+			return
+		case bytes.Contains(data, []byte("message_stop")), bytes.Contains(data, []byte("response.completed")):
+			var marker struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(data, &marker) == nil {
+				switch marker.Type {
+				case "message_stop":
+					r.pending = "messages"
+				case "response.completed":
+					r.pending = "responses"
+				}
+			}
 		}
 	}
 	// Providers often send usage:null with every token until the final chunk.

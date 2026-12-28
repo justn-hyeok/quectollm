@@ -13,7 +13,10 @@ import (
 )
 
 type event struct {
-	at        time.Time
+	at time.Time
+
+	StreamOutcome string `json:"stream_outcome,omitempty"`
+
 	CacheHit  bool     `json:"cache_hit,omitempty"`
 	Tier      int      `json:"tier"`
 	RequestID string   `json:"request_id"`

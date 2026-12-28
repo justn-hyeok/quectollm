@@ -492,9 +492,16 @@ func forwardResponse(w http.ResponseWriter, res *http.Response, t Target, start 
 		if remember != nil && status == 200 && !reader.stream && !reader.skip && strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") && !strings.Contains(strings.ToLower(res.Header.Get("Cache-Control")), "no-store") {
 			remember(reader.buf)
 		}
+		trace.StreamOutcome = reader.outcome(trace.Endpoint, status)
 		trace.measure(t, reader)
 		settleUsage(settle, trace)
-		trace.finish(log, cap, status, start, time.Time{})
+		// The client's HTTP status is already committed. Only change the
+		// journal entry for a clean EOF without a completion event.
+		recorded := status
+		if trace.StreamOutcome == "interrupted" {
+			recorded = http.StatusBadGateway
+		}
+		trace.finish(log, cap, recorded, start, time.Time{})
 	}
 	if status == 502 {
 		panic(http.ErrAbortHandler)

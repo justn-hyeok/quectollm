@@ -53,6 +53,8 @@ Within a price tier, `auto` and `quality` favor the provider with the most quota
 
 A request gets up to eight attempts. Retired models, rate limits and server errors move it to the next candidate, but a request rejected as invalid (400) is never passed on to a paid model. If every candidate fails, you get the provider's own status and error, with keys removed. Once a response starts reaching your client, it is never retried. A long response keeps running as long as data arrives, and is cut after five minutes of silence.
 
+The dashboard shows interrupted streams by provider. It checks for `[DONE]` (Chat Completions), `message_stop` (Messages), or `response.completed` (Responses). An upstream read error or a missing completion event is logged as 502, even if the HTTP response already started with 200. No bytes are added or replayed. The rate excludes client write failures, older logs, and streams whose completion could not be checked because an SSE line exceeded 256 KiB.
+
 ## Before you rely on it
 
 - **Your prompt can reach several providers.** Name a specific model for sensitive work.
