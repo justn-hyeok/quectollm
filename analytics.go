@@ -13,26 +13,31 @@ import (
 )
 
 type stats struct {
-	KeyID       string   `json:"key_id,omitempty"`
-	KeyName     string   `json:"key_name,omitempty"`
-	Owner       string   `json:"owner,omitempty"`
-	Project     string   `json:"project,omitempty"`
-	Model       string   `json:"model,omitempty"`
-	Provider    string   `json:"provider,omitempty"`
-	Hour        string   `json:"hour,omitempty"`
-	Top         string   `json:"top_model,omitempty"`
-	Requests    int      `json:"requests"`
-	Attempts    int      `json:"attempts"`
-	Success     int      `json:"success"`
-	Recovered   int      `json:"recovered"`
-	Input       *int64   `json:"input"`
-	Output      *int64   `json:"output"`
-	Cached      *int64   `json:"cached"`
-	CacheWrite  *int64   `json:"cache_write"`
-	Reasoning   *int64   `json:"reasoning"`
-	CachePct    *float64 `json:"cache_pct"`
-	AvgMS       *float64 `json:"avg_ms"`
-	P50         *int64   `json:"p50_ms"`
+	KeyID      string   `json:"key_id,omitempty"`
+	KeyName    string   `json:"key_name,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Project    string   `json:"project,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Provider   string   `json:"provider,omitempty"`
+	Hour       string   `json:"hour,omitempty"`
+	Top        string   `json:"top_model,omitempty"`
+	Requests   int      `json:"requests"`
+	Attempts   int      `json:"attempts"`
+	Success    int      `json:"success"`
+	Recovered  int      `json:"recovered"`
+	Input      *int64   `json:"input"`
+	Output     *int64   `json:"output"`
+	Cached     *int64   `json:"cached"`
+	CacheWrite *int64   `json:"cache_write"`
+	Reasoning  *int64   `json:"reasoning"`
+	CachePct   *float64 `json:"cache_pct"`
+	AvgMS      *float64 `json:"avg_ms"`
+	P50        *int64   `json:"p50_ms"`
+
+	Streams        int      `json:"streams"`
+	Interrupted    int      `json:"interrupted"`
+	InterruptedPct *float64 `json:"interrupted_pct"`
+
 	SuccessPct  *float64 `json:"success_pct"`
 	LocalHits   int      `json:"local_hits"`
 	MissingCost int      `json:"missing_cost"`
@@ -68,6 +73,13 @@ func (s *stats) add(e event) {
 	}
 	s.seen[e.RequestID] = true
 	s.Attempts++
+	switch e.StreamOutcome {
+	case "interrupted":
+		s.Interrupted++
+		fallthrough
+	case "complete":
+		s.Streams++
+	}
 	if e.CacheHit {
 		s.LocalHits++
 	}
@@ -125,6 +137,7 @@ func (s *stats) finish() {
 	if s.Cached != nil {
 		s.CachePct = ratio(*s.Cached*100, s.cacheInput)
 	}
+	s.InterruptedPct = ratio(int64(s.Interrupted)*100, int64(s.Streams))
 	s.SuccessPct = ratio(int64(s.Success)*100, int64(s.Attempts))
 	if s.MissingCost > 0 {
 		s.Cost = nil
