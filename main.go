@@ -211,6 +211,11 @@ func (current *catalogStore) routes(secret string, opts remoteOptions) http.Hand
 			opts.setup.register(admin)
 		}
 		n.policy = j.policy
+		if current.connections != nil {
+			for _, pattern := range []string{"GET /admin/connections", "POST /admin/connections", "PUT /admin/connections/{id}", "DELETE /admin/connections/{id}"} {
+				admin.HandleFunc(pattern, current.manageConnections)
+			}
+		}
 		opts.keys.register(admin)
 		n.register(admin)
 	}
@@ -316,6 +321,12 @@ func main() {
 	var current catalogStore
 	if opts.logs != nil {
 		current.policy = opts.logs.policy
+	}
+	if opts.keys != nil {
+		current.connections, err = openConnections(filepath.Dir(opts.keys.path))
+		if err != nil {
+			log.Fatal("cannot open private connection store")
+		}
 	}
 	if loopback && *tray && !*demo {
 		opts.setup = localSetup(&current)

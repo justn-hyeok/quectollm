@@ -67,7 +67,7 @@ var groupName = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 func modelPath(s string) bool {
 	id, m, ok := strings.Cut(s, "/")
-	return ok && sourceFor(id).id != "" && validModelLabel(m)
+	return ok && providerReference(id) && validModelLabel(m)
 }
 
 func (p *gatewayPolicy) prepare() error {
@@ -109,7 +109,7 @@ func (p *gatewayPolicy) prepare() error {
 		}
 	}
 	for id, n := range p.ProviderPools {
-		if sourceFor(id).id == "" || n < 0 || n > 9007199254740991 {
+		if !providerReference(id) || n < 0 || n > 9007199254740991 {
 			return errors.New("공급자별 월 토큰 총량을 확인하세요.")
 		}
 	}

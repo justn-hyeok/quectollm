@@ -26,10 +26,11 @@ func (t *Target) accepts(model, path string) bool {
 	case "free":
 		return t.Tier == 0
 	default:
-		if model == t.Model {
+		provider, id, ok := strings.Cut(model, "/")
+		// A catalog entry must not shadow another provider's qualified route.
+		if model == t.Model && !(t.revision != "" && ok && providerReference(provider)) {
 			return true
 		}
-		provider, id, ok := strings.Cut(model, "/")
 		return ok && provider == t.Provider && id == t.Model
 	}
 }
@@ -77,6 +78,9 @@ func routeCandidates(targets []Target, model, path string, log *journal) []Targe
 		}
 		if !adaptive {
 			return 0
+		}
+		if a.priority != b.priority {
+			return cmp.Compare(b.priority, a.priority)
 		}
 		if (a.rank.limit == nil) != (b.rank.limit == nil) {
 			if a.rank.limit == nil {

@@ -113,13 +113,13 @@ func (k virtualKey) valid() bool {
 	}
 	for _, limits := range []map[string]float64{k.ReservePct, k.SharePct} {
 		for id, pct := range limits {
-			if sourceFor(id).id == "" || pct < 0 || pct > 100 {
+			if !providerReference(id) || pct < 0 || pct > 100 {
 				return false
 			}
 		}
 	}
 	for id, tokens := range k.ProviderTokens {
-		if sourceFor(id).id == "" || tokens < 0 {
+		if !providerReference(id) || tokens < 0 {
 			return false
 		}
 	}
@@ -132,13 +132,13 @@ func (k virtualKey) valid() bool {
 		return false
 	}
 	for _, id := range k.Providers {
-		if sourceFor(id).id == "" {
+		if !providerReference(id) {
 			return false
 		}
 	}
 	for _, id := range k.Models {
 		provider, model, ok := strings.Cut(id, "/")
-		if !ok || model == "" || sourceFor(provider).id == "" || (len(k.Providers) > 0 && !slices.Contains(k.Providers, provider)) || len(id) > 512 || strings.IndexFunc(id, unicode.IsSpace) >= 0 || strings.IndexFunc(id, unicode.IsControl) >= 0 {
+		if !ok || model == "" || !providerReference(provider) || (len(k.Providers) > 0 && !slices.Contains(k.Providers, provider)) || len(id) > 512 || strings.IndexFunc(id, unicode.IsSpace) >= 0 || strings.IndexFunc(id, unicode.IsControl) >= 0 {
 			return false
 		}
 	}

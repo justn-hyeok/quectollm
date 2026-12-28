@@ -94,9 +94,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 	cooldown := func(t Target) time.Time {
 		mu.Lock()
 		defer mu.Unlock()
-		until := paused[t.Provider+"/"+t.Model]
-		if paused[t.Provider].After(until) {
-			return paused[t.Provider]
+		until := paused[t.Provider+t.revision+"/"+t.Model]
+		if paused[t.Provider+t.revision].After(until) {
+			return paused[t.Provider+t.revision]
 		}
 		return until
 	}
@@ -282,7 +282,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			trace.Provider, trace.Model, trace.Reason = t.Provider, t.Model, reason
 			var remember func([]byte)
 			if cacheable {
-				id := cacheKey(trace, body)
+				cacheTrace := trace
+				cacheTrace.Provider += t.revision
+				id := cacheKey(cacheTrace, body)
 				if hit := policy.cache.lookup(id); hit != nil {
 					if settle != nil {
 						settle(0, 0)
@@ -315,7 +317,7 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 				return
 			}
 			req.ContentLength = size
-			req.Header.Set("Authorization", "Bearer "+t.Key)
+			setCredential(req, t.Key, t.revision != "" && path == "messages")
 			req.Header.Set("Content-Type", "application/json")
 			if path == "messages" {
 				req.Header.Set("Anthropic-Version", "2023-06-01")
@@ -347,6 +349,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			if err == nil {
 				status = res.StatusCode
 				if status >= 200 && status < 300 {
+					if t.revision != "" {
+						protectCompatibleResponse(res, secret)
+					}
 					forwardResponse(w, res, t, start, log, trace, cap, settle, remember)
 					return
 				}
@@ -354,7 +359,11 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 				if status < 400 {
 					status = 502
 				} else {
-					detail = providerError(res.Body, secret)
+					if t.revision != "" {
+						detail = []byte(`{"error":{"message":"Compatible provider rejected request"}}`)
+					} else {
+						detail = providerError(res.Body, secret)
+					}
 				}
 				res.Body.Close()
 				if status == 400 {
@@ -376,9 +385,9 @@ func engine(targets func() []Target, log *journal, transport http.RoundTripper) 
 			until = time.Time{}
 			if d > 0 {
 				until = time.Now().Add(d)
-				key := id
+				key := t.Provider + t.revision + "/" + t.Model
 				if status == 401 || status == 402 || status == 403 {
-					key = t.Provider
+					key = t.Provider + t.revision
 					blocked[t.Provider] = true
 				}
 				mu.Lock()

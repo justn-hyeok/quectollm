@@ -29,7 +29,7 @@ func (rules dailyRules) valid() bool {
 		return false
 	}
 	for i, r := range rules {
-		if r.Start == r.End || sourceFor(r.Provider).id == "" {
+		if r.Start == r.End || !providerReference(r.Provider) {
 			return false
 		}
 		for _, v := range []string{r.Start, r.End} {

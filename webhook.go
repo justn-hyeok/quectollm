@@ -117,7 +117,7 @@ func (h *alertHook) notify(action, provider string, audit func(string, string), 
 	default:
 		return
 	}
-	if sourceFor(provider).id == "" {
+	if !providerReference(provider) {
 		return
 	}
 	h.mu.Lock()

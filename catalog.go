@@ -12,6 +12,8 @@ import (
 )
 
 type Target struct {
+	revision  string
+	priority  int
 	outage    bool
 	quotaAt   time.Time
 	planShare float64
@@ -47,9 +49,10 @@ type catalog struct {
 
 type catalogStore struct {
 	atomic.Pointer[catalog]
-	refreshMu sync.Mutex
-	policy    *policyStore
-	saved     sync.Map // provider ID -> key loaded from the local Keychain
+	connections *connectionStore
+	refreshMu   sync.Mutex
+	policy      *policyStore
+	saved       sync.Map // provider ID -> key loaded from the local Keychain
 }
 
 func (current *catalogStore) credential(spec source) string {
@@ -166,6 +169,5 @@ func (current *catalogStore) refresh(freeOnly bool) {
 			current.policy.audit(action, p.ID)
 		}
 	}
-	c.prepare()
-	current.Store(c)
+	current.publish(c)
 }

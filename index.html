@@ -134,7 +134,7 @@ small.hit::before,small.miss::before,#feed strong::before{content:"";width:8px;h
 #stats td:not(:first-child),#metrics th:not(:first-child){text-align:right}
 #stats td:first-child,#logs td:nth-child(3),#modelRows td:first-child{min-width:175px;white-space:normal;max-width:370px}
 fieldset{border:0;min-width:0;padding:0}
-#keysForm,#networkForm{display:grid;gap:16px}
+#keysForm,#networkForm,#upstreamFields{display:grid;gap:16px}
 legend{padding:0 0 16px}
 fieldset input:not([type=checkbox]),fieldset select{display:block;width:100%;margin-top:4px}
 fieldset label{font-size:13px;font-weight:500}
@@ -581,6 +581,25 @@ tbody th{position:static;background:none;color:var(--ink);font-size:13px;white-s
 </section>
 <section id="connections" hidden>
 <div class="settings">
+<form id="upstreamForm" class="panel" style="padding:20px" autocomplete="off">
+<fieldset id="upstreamFields">
+<legend id="upstreamTitle">호환 공급자 연결</legend>
+<label>API 종류<select id="upstreamKind"><option value="openai">OpenAI compatible</option><option value="anthropic">Anthropic compatible</option></select></label>
+<label>Base URL<input id="upstreamBase" type="url" required placeholder="https://api.example.com/v1"></label>
+<label>API 키<input id="upstreamKey" type="password" autocomplete="new-password" maxlength="4096">
+<small>신뢰하는 서버만 연결하세요. 로컬 서버는 키를 생략할 수 있습니다. 수정할 때 비우면 기존 키를 유지합니다.</small></label>
+<label id="clearLabel" hidden><input id="clearUpstream" type="checkbox">기존 키 제거 · 로컬 전용</label>
+<label id="manualLabel" hidden>모델 ID<input id="manualModels" placeholder="쉼표로 구분"><small>목록을 제공하지 않는 서버용입니다. 실제 호출 권한은 첫 사용 때 확인됩니다.</small></label>
+<details class="policyBlock" id="upstreamOptions"><summary>고급 설정 · 단가와 우선순위</summary><div>
+<p>모든 모델에 적용할 100만 토큰당 USD입니다. 비워 두면 단가 미확인으로 USD 예산이 있는 키에서 차단됩니다.</p>
+<div class="pair"><label>입력<input id="upstreamInput" type="number" min="0" max="1000000" step="any"></label><label>출력<input id="upstreamOutput" type="number" min="0" max="1000000" step="any"></label></div>
+<label>우선순위 · −10~10, 높을수록 우선<input id="upstreamPriority" type="number" min="-10" max="10" value="0" required></label>
+</div></details>
+<div class="row"><button class="primary" id="connectUpstream">Connect</button><button type="reset">초기화</button></div>
+</fieldset><p role="status" id="upstreamStatus" style="margin-top:12px"></p></form>
+<div class="panel"><h2>등록한 호환 공급자</h2><div id="upstreamList"></div></div>
+</div>
+<div class="settings">
 <div class="panel"><fieldset id="networkForm" disabled>
 <legend>외부 API 연결</legend>
 <p id="currentMode" class="ok"></p>
@@ -711,7 +730,7 @@ async function admin(path, method='GET', body, download=false) {
     throw Error(({400:'연결할 공급자를 다시 선택하세요',403:'승인 상태와 공급자를 확인하세요',409:'다른 설정이 진행 중입니다. 기존 창에서 중단하거나 만료 후 다시 시도하세요',422:'가져오기가 취소되었거나 클립보드에 유효한 키가 없습니다',502:'인증 확인 실패 · 키와 네트워크를 확인하세요. 저장하지 않았습니다'})[res.status] || '설정 서버에 연결할 수 없습니다')
   }
   if (path==='schedule' && res.status===400) throw Error('시작과 종료 시각을 다르게 하고 시간대가 서로 겹치지 않게 설정하세요.')
-  if (!res.ok) throw new Error(path==='network' ? (await res.text()).slice(0,240) : '요청 실패 · HTTP '+res.status)
+  if (!res.ok) throw new Error((path==='network'||path.startsWith('connections')) ? (await res.text()).slice(0,240) : '요청 실패 · HTTP '+res.status)
   if (download) return res.blob()
   if (res.status!==204 && (method==='GET' || method==='POST')) return res.json()
 }
@@ -734,7 +753,7 @@ function showPair(session,notice){
     if(notice){hint.textContent=notice;return}
     hint.textContent='이 맥에서 사용할 공급자를 선택하세요. 기존 키는 유지됩니다.'
     for(const [id,name] of names){
-      if(id==='devin')continue
+      if(id==='devin'||id.startsWith('custom-'))continue
       const label=add(options,'label','')
       const input=add(label,'input','')
       input.type='checkbox'
@@ -920,7 +939,20 @@ function openRotation(k){
 }
 const protections={off:'끄기',mask:'가리기',block:'차단'}
 const providerChecks=[...el('keyProviders').querySelectorAll('input')]
-const modelPattern='(command|go|synthetic|openrouter|devin)/[^\\s,]+'
+function addProviderCheck(id,name){
+  const existing=providerChecks.find(c=>c.value===id)
+  if(existing){
+    if(id.startsWith('custom-'))existing.parentElement.lastChild.textContent=names.get(id)||name
+    return
+  }
+  const label=add(el('keyProviders'),'label','')
+  const input=add(label,'input','')
+  input.type='checkbox'
+  input.value=id
+  label.append(name)
+  providerChecks.push(input)
+}
+const modelPattern='(command|go|synthetic|openrouter|devin|custom-[a-f0-9]{24})/[^\\s,]+'
 function numeric(parent,label,id,value,min=0,max=Number.MAX_SAFE_INTEGER,step=1){
   const input=add(add(parent,'label',label),'input','')
   if(id)input.id=id
@@ -1070,6 +1102,7 @@ function openKey(button,k={}){
     el('keyOwner').value=k.owner||''
     el('keyProject').value=k.project||''
     el('expires').value=localInput(k.expires)
+    for(const id of k.providers||[])addProviderCheck(id,'삭제됨 · '+id)
     for(const input of providerChecks)input.checked=k.providers?.includes(input.value)||false
     el('allowedIPs').value=(k.allowed_ips||[]).join(', ')
     el('allowedModels').value=(k.models||[]).join(', ')
@@ -1358,7 +1391,7 @@ el('hookSave').onclick=()=>{
 }
 el('hookRemove').onclick=()=>{if(confirm('외부 알림을 끄고 웹훅 주소를 삭제할까요?'))configureHook('')}
 el('auditDialog').onclose=()=>{el('hookURL').value='';el('webhook').open=false}
-const auditLabels={restore:"설정 복원",rotate:'키 교체',revoke_grace:'이전 키 폐기',webhook:'웹훅 설정 변경',webhook_failed:'웹훅 전송 실패',create:'키 발급',update:'키 수정',pause:'키 일시정지',resume:'키 재개',delete:'키 삭제',policy:'기본 정책 변경',schedule:'시간대 변경',network:'연결 설정 변경',logging:'기록 설정 변경',budget_warning:'예산 임계치 도달',budget_settlement_failed:'사용량 정산 실패',budget_blocked:'한도 초과로 차단',privacy_block:'개인정보 전송 차단',privacy_mask:'개인정보 가림'}
+const auditLabels={connection_POST:'호환 공급자 등록',connection_PUT:'호환 공급자 수정',connection_DELETE:'호환 공급자 삭제',restore:"설정 복원",rotate:'키 교체',revoke_grace:'이전 키 폐기',webhook:'웹훅 설정 변경',webhook_failed:'웹훅 전송 실패',create:'키 발급',update:'키 수정',pause:'키 일시정지',resume:'키 재개',delete:'키 삭제',policy:'기본 정책 변경',schedule:'시간대 변경',network:'연결 설정 변경',logging:'기록 설정 변경',budget_warning:'예산 임계치 도달',budget_settlement_failed:'사용량 정산 실패',budget_blocked:'한도 초과로 차단',privacy_block:'개인정보 전송 차단',privacy_mask:'개인정보 가림'}
 let lastRead=''
 function showAlerts(records,read=false){
   const alerts=records.filter(e=>/^(webhook_failed|budget|privacy_block|장애|지연|공식)/.test(e.action))
@@ -1401,6 +1434,77 @@ el('copySecret').onclick = async () => {
   } catch {
     el('copyResult').textContent = '키를 직접 선택해 복사하세요.'
   }
+}
+let upstreamID=''
+const upstreamForm=el('upstreamForm'), upstreamStatus=el('upstreamStatus')
+upstreamForm.onreset=()=>{
+  upstreamID=''
+  el('upstreamTitle').textContent='호환 공급자 연결'
+  el('connectUpstream').textContent='Connect'
+  el('manualLabel').hidden=el('clearLabel').hidden=true
+  el('upstreamOptions').open=false
+  upstreamStatus.textContent=''
+}
+window.addEventListener('pagehide',()=>upstreamForm.reset())
+async function loadConnections(){
+  const rows=await admin('connections')
+  const list=el('upstreamList')
+  list.replaceChildren()
+  if(!rows.length)add(list,'p','아직 연결한 공급자가 없습니다.')
+  for(const item of rows){
+    const card=add(list,'article','')
+    add(card,'strong',item.base)
+    add(card,'code',item.id)
+    add(card,'p',[item.kind,item.auth?'키 등록됨':'키 없음',item.models.length+'개 모델',item.manual?'수동 · 권한 미확인':'목록 조회 성공'].join(' · '))
+    const actions=add(card,'div','','bar')
+    add(actions,'button','수정').onclick=()=>{
+      if(el('upstreamFields').disabled)return
+      upstreamForm.reset()
+      upstreamID=item.id
+      el('upstreamTitle').textContent='호환 공급자 수정'
+      el('connectUpstream').textContent='검증 후 저장'
+      el('upstreamKind').value=item.kind
+      el('upstreamBase').value=item.base
+      el('clearLabel').hidden=!item.auth
+      el('manualLabel').hidden=!item.manual
+      el('manualModels').value=item.manual?item.models.join(', '):''
+      el('upstreamInput').value=item.input??''
+      el('upstreamOutput').value=item.output??''
+      el('upstreamPriority').value=item.priority
+      el('upstreamBase').focus()
+    }
+    const remove=add(actions,'button','삭제','remove')
+    remove.onclick=()=> {
+      if(el('upstreamFields').disabled||!confirm(item.base+' 연결과 저장한 키를 삭제할까요?'))return
+      runAdmin(upstreamStatus,el('upstreamFields'),async()=>{
+        await admin('connections/'+item.id,'DELETE')
+        if(upstreamID===item.id)upstreamForm.reset()
+        await refresh()
+        await loadConnections()
+        return '연결을 삭제했습니다.'
+      })
+    }
+  }
+}
+upstreamForm.onsubmit=event=>{
+  event.preventDefault()
+  const input={kind:el('upstreamKind').value,base:el('upstreamBase').value.trim(),
+    key:el('upstreamKey').value,clear:el('clearUpstream').checked,
+    models:el('manualModels').value.split(',').map(s=>s.trim()).filter(Boolean),
+    input:val('upstreamInput'),output:val('upstreamOutput'),priority:val('upstreamPriority')}
+  el('upstreamKey').value=''
+  runAdmin(upstreamStatus,el('upstreamFields'),async()=>{
+    try{
+      await admin(upstreamID?'connections/'+upstreamID:'connections',upstreamID?'PUT':'POST',input)
+    } catch(e){
+      if(e.message.includes('모델 ID'))el('manualLabel').hidden=false
+      throw Error(e.message+(input.key?' 키를 다시 입력하세요.':''))
+    }
+    upstreamForm.reset()
+    await refresh()
+    await loadConnections()
+    return '저장했습니다. 무료 전용 모드에서는 호환 모델을 사용할 수 없습니다.'
+  })
 }
 function showMode() {
   const mode = el('mode').value
@@ -1583,6 +1687,8 @@ function navigate(){
   if (location.hash) link.scrollIntoView({block:'nearest',inline:'nearest'})
   el('intro').textContent=intros[id]
   if(id==='keyPage') runAdmin(el('keyStatus'),el('refreshKeys'),loadKeys)
+  if(id==='connections')loadConnections().catch(e=>upstreamStatus.textContent=e.message)
+  else el('upstreamKey').value=''
   if(id==='connections') runAdmin(el('netStatus'),el('networkForm'),async ()=>{
     displayNetwork(await admin('network'))
     return ''
@@ -1609,12 +1715,22 @@ function renderProviders({providers=[],quotas,demo,free_only,setup,configured,lo
   el('setup').hidden=demo || active>0 || setup
   const list=el('providers')
   list.replaceChildren()
+  if(!el('newKeyDialog').open&&!el('policyDialog').open){
+    for(let i=providerChecks.length-1;i>=0;i--){
+      const input=providerChecks[i]
+      if(input.value.startsWith('custom-')&&!providers.some(p=>p.id===input.value)){
+        input.parentElement.remove()
+        providerChecks.splice(i,1)
+      }
+    }
+  }
   names.clear()
   modelList=[]
   const select=el('providerFilter'), selected=select.value
   select.replaceChildren(new Option('모든 공급자',''))
   for(const p of providers){
     names.set(p.id,p.name)
+    if(p.id.startsWith('custom-')&&!el('newKeyDialog').open&&!el('policyDialog').open)addProviderCheck(p.id,p.name)
     select.add(new Option(p.name,p.id))
     const card=add(list,'article','')
     const head=add(card,'div','','row')

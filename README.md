@@ -19,7 +19,15 @@ Open <http://127.0.0.1:8787/> and select **자동 전환 시험** (Test failover
 
 ## Connect your providers
 
-Load at least one key into your shell from a secret manager, then run `./quectollm`.
+Run `./quectollm` and open **연결 설정 → 호환 공급자 연결** on the local dashboard. Choose **OpenAI compatible** (Chat Completions) or **Anthropic compatible** (Messages), enter a trusted Base URL and API key, then select **Connect**. A bare host gets `/v1`. Include any other API prefix yourself. Only loopback servers may use HTTP or omit the key. Redirects are blocked.
+
+QuectoLLM uses the host and protocol as the name and requests `GET /models` under that base. If the list is unsupported, enter comma-separated model IDs and reconnect. An empty JSON validation request checks the inference route without a model or prompt. Public lists and validation errors cannot prove inference permission. The first real request may incur charges.
+
+Use **수정** to rediscover models or change settings and **삭제** to disconnect. Changes apply immediately and survive restarts. Re-enter the key when changing the URL or protocol. Connections are encrypted locally with AES-GCM. Protect the entire configuration directory, since both ciphertext and the separate owner-only key file live there. Settings exports omit connections.
+
+Compatible models join standard-tier routing and unrestricted virtual keys immediately. They are excluded from `free` and `-free-only`. Unknown quota blocks routes with a required reserve. Unknown pricing blocks USD-limited keys. **고급 설정** accepts input and output USD per million tokens for all models and a priority from −10 to 10 (higher first within the tier under default routing). Model-specific policy prices override these rates.
+
+For the built-in providers below, load keys into your shell from a secret manager before starting QuectoLLM.
 
 | Provider | Variable | APIs |
 | --- | --- | --- |
@@ -51,7 +59,7 @@ Then choose a model. `GET /v1/models` lists the names.
 
 Within a price tier, `auto` and `quality` favor the provider with the most quota left. Upcoming resets, recent response time and cache use adjust the order. Providers reporting a full outage move to the back. The request log shows why each attempt was made.
 
-A request gets up to eight attempts. Retired models, rate limits and server errors move it to the next candidate, but a request rejected as invalid (400) is never passed on to a paid model. If every candidate fails, you get the provider's own status and error, with keys removed. Once a response starts reaching your client, it is never retried. A long response keeps running as long as data arrives, and is cut after five minutes of silence.
+A request gets up to eight attempts. Retired models, rate limits and server errors move it to the next candidate, but a request rejected as invalid (400) is never passed on to a paid model. Compatible providers return generic errors to prevent credential disclosure. Once a response starts reaching your client, it is never retried. A long response keeps running as long as data arrives, and is cut after five minutes of silence.
 
 The dashboard shows interrupted streams by provider. It checks for `[DONE]` (Chat Completions), `message_stop` (Messages), or `response.completed` (Responses). An upstream read error or a missing completion event is logged as 502, even if the HTTP response already started with 200. No bytes are added or replayed. The rate excludes client write failures, older logs, and streams whose completion could not be checked because an SSE line exceeded 256 KiB.
 

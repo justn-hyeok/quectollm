@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 )
 
 type providerTotals struct {
@@ -47,12 +48,19 @@ func (j *journal) metrics(w http.ResponseWriter, r *http.Request) {
 	for i, spec := range sources {
 		totals[i] = j.totals[spec.id]
 	}
+	specs := slices.Clone(sources[:])
+	for id, total := range j.totals {
+		if customID.MatchString(id) {
+			specs = append(specs, source{id: id})
+			totals = append(totals, total)
+		}
+	}
 	j.Unlock()
 	for i, name := range []string{"upstream_attempts", "upstream_failures", "response_cache_hits", "input_tokens", "output_tokens", "missing_cost"} {
 		fmt.Fprintf(w, "# TYPE quecto_%s_total counter\n", name)
 		for n, t := range totals {
 			values := [...]int64{t.attempts, t.failures, t.hits, t.input, t.output, t.missing}
-			fmt.Fprintf(w, "quecto_%s_total{provider=%q} %d\n", name, sources[n].id, values[i])
+			fmt.Fprintf(w, "quecto_%s_total{provider=%q} %d\n", name, specs[n].id, values[i])
 		}
 	}
 }
