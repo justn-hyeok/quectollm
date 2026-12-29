@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="QuectoLLM — One endpoint. Multiple providers.">
+  <rect width="1200" height="280" rx="24" fill="#0c2621"/>
+  <g stroke="#83f8ba" fill="none">
+    <circle cx="1020" cy="140" r="178" opacity=".13"/><circle cx="1020" cy="140" r="150" opacity=".22"/>
+    <path transform="translate(920 90)" d="M0 50H55Q90 50 90 20T130 -10H200M90 50H200M55 50Q90 50 90 80T130 110H200" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g font-family="Helvetica,Arial,sans-serif">
+    <text x="60" y="139" font-size="82" font-weight="700" letter-spacing="-2" fill="white">QuectoLLM</text>
+    <text x="64" y="204" font-size="35" fill="#83f8ba">One endpoint. Multiple providers.</text>
+  </g>
+</svg>

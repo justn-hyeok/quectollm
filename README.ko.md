@@ -1,4 +1,8 @@
+[![QuectoLLM — One endpoint. Multiple providers.](showcase/banner.svg)](https://justn-hyeok.github.io/quectollm/)
+
 # QuectoLLM
+
+**공급자 두 곳이 실패해도 요청이 이어지는 과정을 확인하세요.** · [인터랙티브 데모](https://justn-hyeok.github.io/quectollm/)
 
 [English](README.md)
 

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuectoLLM · Local LLM router / Go</title>
+<meta name="description" content="Local LLM router for OpenAI and Anthropic clients. Combine subscriptions, add compatible providers and fail over on rate limits.">
+<meta property="og:title" content="QuectoLLM · Local LLM router / Go">
+<meta property="og:description" content="Local LLM router for OpenAI and Anthropic clients. Combine subscriptions, add compatible providers and fail over on rate limits.">
+<meta property="og:type" content="website">
+<style>
+:root{--paper:#f1f5f3;--ink:#142921;--accent:#006348;--line:#c2d1ca;--panel:#0c2621;--hot:#83f8ba;--soft:#c2d4d0}
+*{box-sizing:border-box}
+html[lang=en] [lang=ko],html[lang=ko] [lang=en]{display:none}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main,header,footer{width:min(1160px,90%);margin:auto}
+header,nav,footer,.row,.actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+header,footer{padding:24px 0}
+header{border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:780;letter-spacing:-1px}
+.logo svg{background:var(--accent);color:var(--paper);border-radius:9px;padding:5px}
+a,button{color:inherit;font:600 14px/1.5 system-ui,sans-serif;text-decoration:none}
+button{background:none;padding:0;border:0;cursor:pointer}
+a:hover,button:hover{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:3px solid currentColor;outline-offset:4px}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:6vw;align-items:center;padding:clamp(52px,9vw,130px) 0}
+.hero>*{min-width:0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(48px,5.6vw,83px);letter-spacing:-.064em;line-height:1.02;margin:22px 0;text-wrap:balance}
+html[lang=ko] h1{font-size:clamp(39px,4.5vw,68px);line-height:1.18}
+em{color:var(--accent);font-style:normal}
+p{font-size:18px;max-width:50ch}
+.actions{margin-top:30px}
+.cta,.panel button,#copy{border-radius:8px;padding:12px 19px;background:var(--accent);color:var(--paper);display:inline-block}
+code,.mono,.label,pre{font:14px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}
+.label{font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.panel{background:var(--panel);color:white;border-radius:22px;padding:clamp(18px,3vw,40px);box-shadow:0 20px 45px -30px var(--panel)}
+.panel .label,.panel strong{color:var(--hot)}
+.panel button{background:var(--hot);color:var(--panel);padding:10px 14px}
+.panel .actions{gap:9px}
+.panel small{color:var(--soft);display:block;margin:12px 0 0}
+figure{margin:0}
+figcaption{font-size:13px;margin:14px 0 0;text-align:center}
+.start{display:grid;grid-template-columns:2fr 3fr;gap:5vw;align-items:center;padding:44px 0;border-block:1px solid var(--line)}
+h2{font-size:34px;line-height:1.2;letter-spacing:-.045em;margin-bottom:10px}
+.start p{font-size:16px}
+.start>div{min-width:0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+#copy{font-size:13px;padding:6px 12px}
+footer{gap:14px}
+.routes{margin:32px 0;border-left:1px solid #548c7e}.route{padding:18px 0 18px 20px;position:relative;font-weight:650;gap:6px}.route:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--hot);position:absolute;left:-5px}.route code{color:#ffc390}.route:last-child code{color:var(--hot)}
+@media(max-width:850px){.hero,.start{grid-template-columns:1fr;gap:38px}main,header,footer{max-width:620px}h1{font-size:clamp(46px,10vw,70px)}.start{gap:22px}}
+@media(max-width:450px){.logo{font-size:17px;gap:6px}nav{gap:10px}header{gap:8px}p{font-size:16px}pre,.mono{font-size:13px}}
+</style>
+<link rel="canonical" href="https://justn-hyeok.github.io/quectollm/">
+<meta property="og:url" content="https://justn-hyeok.github.io/quectollm/">
+</head>
+<body>
+<header><a class="logo" href="https://github.com/justn-hyeok/quectollm"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h6c5 0 3-7 8-7h4M9 12c5 0 3 7 8 7h4M17 2l4 3-4 3m0 8 4 3-4 3"/></svg>QuectoLLM</a>
+<nav><button id="lang">한국어</button><a href="https://github.com/justn-hyeok/quectollm">GitHub ↗</a></nav></header>
+<main>
+<section class="hero">
+<div><div class="label">Local LLM router / Go</div>
+<h1><span lang="en">One endpoint.<br><em>More ways through.</em></span><span lang="ko">주소는 하나.<br><em>경로는 여러 개.</em></span></h1>
+<p><span lang="en">Keep your coding client pointed at localhost. QuectoLLM routes requests across your subscriptions and retries eligible failures before streaming starts.</span><span lang="ko">코딩 도구에는 로컬 주소 하나만 등록하세요. 구독 중인 공급자 중에서 경로를 고르고, 응답이 시작되기 전이라면 한도 초과나 서버 오류 때 다른 경로로 다시 시도합니다.</span></p>
+<div class="actions"><a class="cta" href="#start"><span lang="en">Get started</span><span lang="ko">시작하기</span> ↓</a><a class="docs" href="https://github.com/justn-hyeok/quectollm#readme"><span lang="en">Read the guide</span><span lang="ko">문서 읽기</span> ↗</a></div></div>
+<figure><div class="panel"><div class="row label"><span>POST /v1/chat/completions</span><span>auto</span></div>
+<div class="routes"><div class="row route"><span>OpenRouter</span><code>···</code></div><div class="row route"><span>OpenCode Go</span><code>···</code></div><div class="row route"><span>Synthetic Go</span><code>···</code></div></div>
+<button id="run"><span lang="en">Route request →</span><span lang="ko">요청 보내기 →</span></button>
+<small aria-live="polite" id="status"><span lang="en">Demo only. Real requests can reach multiple providers and incur charges.</span><span lang="ko">모의 요청입니다. 실제 사용 시 여러 공급자에 프롬프트가 전송되고 비용이 발생할 수 있습니다.</span></small></div><figcaption><span lang="en">Interactive simulation · runs entirely in this page</span><span lang="ko">이 페이지 안에서만 동작하는 모의 데모</span></figcaption></figure>
+</section>
+<section id="start" class="start">
+<div><h2><span lang="en">Get started</span><span lang="ko">시작하기</span></h2><p><span lang="en">From the repo with Go 1.27. Open 127.0.0.1:8787 and choose 자동 전환 시험. Demo mode needs no keys.</span><span lang="ko">Go 1.27로 저장소에서 실행한 뒤 127.0.0.1:8787에서 자동 전환 시험을 누르세요. 데모에는 키가 필요 없습니다.</span></p></div>
+<div><div class="row"><span class="label">Terminal</span><button id="copy" aria-live="polite"><span lang="en">Copy</span><span lang="ko">복사</span></button></div>
+<pre id="command">go build -o quectollm .
+./quectollm -demo</pre></div>
+</section></main>
+<footer><a href="https://github.com/justn-hyeok/quectollm#connect-your-providers"><span lang="en">Custom providers</span><span lang="ko">호환 공급자 연결</span> ↗</a><a href="https://github.com/justn-hyeok/quectollm/blob/main/CLI.md"><span lang="en">CLI & MCP</span><span lang="ko">CLI와 MCP</span> ↗</a><a href="https://github.com/justn-hyeok">@justn-hyeok ↗</a></footer>
+<script>
+const $=id=>document.getElementById(id)
+const ko=()=>document.documentElement.lang==='ko'
+function language(k){
+ document.documentElement.lang=k?'ko':'en'
+ $('lang').textContent=k?'English':'한국어'
+ document.querySelector('.docs').href='https://github.com/justn-hyeok/quectollm'+(k&&true?'/blob/main/README.ko.md':'#readme')
+}
+language(navigator.language.startsWith('ko'))
+$('lang').onclick=()=>language(!ko())
+$('copy').onclick=async()=>{
+ const b=$('copy')
+ try{
+  await navigator.clipboard.writeText($('command').textContent)
+  b.textContent=ko()?'복사됨':'Copied'
+ }catch{
+  const range=document.createRange()
+  range.selectNodeContents($('command'))
+  const s=window.getSelection()
+  s.removeAllRanges()
+  s.addRange(range)
+  b.textContent=ko()?'선택됨 · ⌘/Ctrl+C':'Selected · ⌘/Ctrl+C'
+ }
+}
+const rows=[...document.querySelectorAll('.route code')]
+$('run').onclick=()=>{
+ $('run').disabled=true
+ rows.forEach(el=>el.textContent='···')
+ const results=['429 · Rate limit','503 · Unavailable','200 · OK']
+ rows.forEach((el,i)=>setTimeout(()=>{
+  el.textContent=results[i]
+  if(i===2){
+   $('run').disabled=false
+   $('run').textContent=ko()?'다시 실행 ↻':'Replay ↻'
+  }
+ },matchMedia('(prefers-reduced-motion: reduce)').matches?0:450*i))
+}
+</script>
+</body>
+</html>
